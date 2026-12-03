@@ -1,8 +1,9 @@
 // npm run seed: load sample data so the app can be demonstrated straight away.
 // Each phase adds its own section; every section is safe to run twice.
 import { seedCatalogue } from "@/lib/catalogue";
-import { closeDb, ensureReady, scalar } from "@/lib/db";
+import { closeDb, ensureReady, run, scalar } from "@/lib/db";
 import { createAccount } from "@/lib/auth/service";
+import { setTwoFactorPolicy } from "@/lib/auth/two-factor";
 import type { Role } from "@/lib/constants";
 import { saveAlumniDetails, saveEmployerDetails, type IAlumniDetails, type IEmployerDetails } from "@/models/profile.model";
 import { findUserRowByEmail, markSubmitted, setVerificationDecision } from "@/models/user.model";
@@ -172,6 +173,10 @@ const main = async () => {
             console.log(`Evaluation: ${research.consent} graduate(s) joined, ${research.checks} understanding check(s), ${research.feedback} questionnaire(s), ${research.cases} case(s), ${research.ratings} rating(s).`);
             console.log(`Also: ${research.proofs} certificate proof(s), ${research.invites} employer invitation(s), ${research.rsvps} event RSVP(s).`);
         }
+
+        await setTwoFactorPolicy("optional");
+        const disabled = (await run("UPDATE users SET two_factor_enabled = 0 WHERE email LIKE '%@demo.skillbridge.test'")).changes;
+        console.log(`Two-step sign-in: policy set to optional, turned off for ${disabled} demo account(s).`);
     } finally {
         await closeDb();
     }
