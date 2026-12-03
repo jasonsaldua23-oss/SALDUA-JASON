@@ -24,7 +24,7 @@ const RESTORE_ORDER = [
     "certifications", "certification_evidence",
     "posts", "comments", "reactions", "reports",
     "connections", "conversations", "conversation_members", "messages", "notifications",
-    "jobs", "job_skills", "job_credentials", "saved_jobs", "applications", "job_invites",
+    "jobs", "job_skills", "job_credentials", "saved_jobs", "applications", "job_invites", "job_searches",
     "resources", "plans", "plan_items",
     "mentor_settings", "mentor_topics", "mentorships", "mentorship_sessions",
     "tracer_responses", "announcements", "events", "event_rsvps",

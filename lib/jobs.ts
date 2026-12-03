@@ -1,5 +1,6 @@
 // Job matching for people and pages: scores, recommendations, application snapshots and match alerts.
 import { compareMatches, scoreMatch, type MatchResult } from "@/lib/matching";
+import { DEFAULT_SEARCH_REC_LIMIT, recommendFromSearches, type SearchCandidateJob, type SearchRecommendation } from "@/lib/search-recommendations";
 import { notifyUser } from "@/lib/notify";
 import { listCertifications } from "@/models/certification.model";
 import { evidenceByCertification } from "@/models/evidence.model";
@@ -8,6 +9,7 @@ import { listActiveApplicantIds, listOpenToWorkAlumni } from "@/models/hiring.mo
 import {
     getJob, listActiveAlumniIds, listOpenJobs, loadCandidate, loadCandidates, loadMatchWeights, requirementsOf, type ApplicationSnapshot, type IJob, type JobFilters,
 } from "@/models/job.model";
+import { listRecentJobSearches } from "@/models/jobSearch.model";
 import { getAlumniDetails, getProfileBasics } from "@/models/profile.model";
 import { listUserSkills } from "@/models/skill.model";
 import type { IUser } from "@/models/user.model";
@@ -24,6 +26,16 @@ export const rankedJobsFor = async (userId: number, filters: JobFilters = {}) =>
     return open
         .map((job) => ({ job, title: job.title, match: scoreMatch(candidate, requirementsOf(job), weights) }))
         .sort(compareMatches);
+}
+
+export const searchBasedJobsFor = async (
+    userId: number,
+    ranked: readonly SearchCandidateJob[],
+    skillNames: ReadonlyMap<number, string>,
+    limit = DEFAULT_SEARCH_REC_LIMIT,
+): Promise<SearchRecommendation[]> => {
+    const searches = await listRecentJobSearches(userId);
+    return recommendFromSearches(ranked, searches, { viewerId: userId, skillNames, limit });
 }
 
 export const buildSnapshot = async (user: IUser, match: MatchResult): Promise<ApplicationSnapshot> => {

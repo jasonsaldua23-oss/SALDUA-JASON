@@ -16,6 +16,7 @@ import { matchFor } from "@/lib/jobs";
 import { getViewer } from "@/lib/viewer";
 import { connectionState } from "@/models/connection.model";
 import { listOpenJobs } from "@/models/job.model";
+import { recordJobSearch } from "@/models/jobSearch.model";
 import { getPosts } from "@/models/post.model";
 import { searchPeople, searchPostIds } from "@/models/search.model";
 
@@ -34,10 +35,12 @@ export default async function SearchPage({ searchParams }: { searchParams: { q?:
     const peopleLimit = type === "all" ? PREVIEW + 2 : 30;
     const href = (target: SearchType) => `/search?${new URLSearchParams({ q, ...(target === "all" ? {} : { type: target }) })}`;
 
+    const isAlumni = viewer.role === "alumni";
     const [rawPeople, jobs, postIds] = await Promise.all([
         q && (type === "all" || type === "people") ? searchPeople(q, peopleLimit) : Promise.resolve([]),
         q && (type === "all" || type === "jobs") ? listOpenJobs({ q }, limit) : Promise.resolve([]),
         q && (type === "all" || type === "posts") ? searchPostIds(q, limit) : Promise.resolve([]),
+        isAlumni && q && type === "jobs" ? recordJobSearch(viewer.id, { q }) : Promise.resolve(false),
     ]);
     const people = rawPeople.filter((person) => person.id !== viewer.id);
     const posts = postIds.length > 0 ? await getPosts(postIds, viewer.id) : [];
@@ -52,7 +55,6 @@ export default async function SearchPage({ searchParams }: { searchParams: { q?:
             {body}
         </section>
     );
-    const isAlumni = viewer.role === "alumni";
     const [connections, jobMatches] = await Promise.all([
         isAlumni
             ? Promise.all(shown(people).filter((p) => p.role === "alumni").map(async (p) => [p.id, await connectionState(viewer.id, p.id)] as const)).then((entries) => new Map(entries))

@@ -17,7 +17,7 @@ export const collectMyData = async (user: IUser) => {
     const id = user.id;
     const [
         graduate, profile, certificateProofs, posts, comments, reactions, connections, conversations,
-        notifications, savedJobs, applications, invitationsToApply, jobsPosted, rawPlans,
+        notifications, savedJobs, jobSearches, applications, invitationsToApply, jobsPosted, rawPlans,
         mentorSettings, mentorTopics, rawMentorships, tracerRows, events,
         takingPart, understandingChecks, questionnaire, reportsYouSent, sessions, trustedDevices, securityLog,
     ] = await Promise.all([
@@ -40,6 +40,10 @@ export const collectMyData = async (user: IUser) => {
              ORDER BY m.conversation_id, m.id`, [id]),
         all('SELECT type, entity_type AS about, entity_id AS "aboutId", data, read_at AS "readAt", created_at AS "createdAt" FROM notifications WHERE user_id = $1 ORDER BY id', [id]),
         all('SELECT job_id AS "jobId", created_at AS "savedAt" FROM saved_jobs WHERE user_id = $1', [id]),
+        all(`SELECT js.query, js.career_area AS "careerArea", js.region, js.job_type AS "jobType",
+                    js.work_mode AS "workMode", s.name AS skill, js.created_at AS "searchedAt"
+             FROM job_searches js LEFT JOIN skills s ON s.id = js.skill_id
+             WHERE js.user_id = $1 ORDER BY js.created_at DESC, js.id DESC`, [id]),
         all(`SELECT a.job_id AS "jobId", j.title AS "jobTitle", j.org_name AS organization, a.note, a.snapshot AS "sharedWithEmployer", a.match_score AS "matchScore",
                     a.status, a.status_message AS "employerMessage", a.withdrawn_at AS "withdrawnAt", a.created_at AS "sentAt"
              FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.applicant_id = $1`, [id]),
@@ -101,6 +105,7 @@ export const collectMyData = async (user: IUser) => {
         conversations,
         notifications: parsed(notifications, "data"),
         savedJobs,
+        jobSearches,
         applications: parsed(applications, "sharedWithEmployer"),
         invitationsToApply,
         jobsPosted,

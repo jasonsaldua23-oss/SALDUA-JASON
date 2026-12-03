@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Bookmark, BriefcaseBusiness, FileText, LayoutDashboard, Plus, SearchX, ShieldCheck, Sparkles, UserSearch } from "lucide-react";
+import { Bookmark, BriefcaseBusiness, FileText, History, LayoutDashboard, Plus, SearchX, ShieldCheck, Sparkles, UserSearch } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
+import ActionButton from "@/components/forms/ActionButton";
 import { inputClass } from "@/components/forms/FormField";
 import FilterPanel from "@/components/jobs/FilterPanel";
 import JobCard from "@/components/jobs/JobCard";
@@ -10,10 +11,12 @@ import PageHeader from "@/components/layout/PageHeader";
 import SaveJobButton from "@/components/jobs/SaveJobButton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { clearJobSearchHistoryAction } from "@/lib/actions/jobs";
 import { CAREER_AREAS, JOB_TYPES, REGIONS, WORK_MODES, isCommunityRole } from "@/lib/constants";
-import { rankedJobsFor } from "@/lib/jobs";
+import { rankedJobsFor, searchBasedJobsFor } from "@/lib/jobs";
 import { getViewerOrGuest } from "@/lib/viewer";
 import { listOpenJobs, listSavedJobIds, type JobFilters } from "@/models/job.model";
+import { recordJobSearch } from "@/models/jobSearch.model";
 import { listCatalogueSkills } from "@/models/skill.model";
 
 export const metadata: Metadata = { title: "Jobs" };
@@ -37,10 +40,17 @@ export default async function JobsPage({ searchParams }: { searchParams: Params 
     const filtered = Object.values(filters).some(Boolean);
     const guest = viewer === null;
     const isAlumni = viewer?.role === "alumni";
-    const [results, savedIds] = await Promise.all([
-        isAlumni ? rankedJobsFor(viewer.id, filters) : listOpenJobs(filters).then((list) => list.map((job) => ({ job, match: undefined }))),
+    const [ranked, unranked, savedIds] = await Promise.all([
+        isAlumni ? rankedJobsFor(viewer.id, filters) : Promise.resolve(null),
+        isAlumni ? Promise.resolve(null) : listOpenJobs(filters),
         viewer ? listSavedJobIds(viewer.id) : Promise.resolve([]),
+        isAlumni && filtered ? recordJobSearch(viewer.id, filters) : Promise.resolve(false),
     ]);
+    const results = ranked ?? (unranked ?? []).map((job) => ({ job, match: undefined }));
+    const skillNames = new Map(catalogue.map((skill) => [skill.id, skill.name]));
+    const searchRecommendations = isAlumni && !filtered && ranked
+        ? await searchBasedJobsFor(viewer.id, ranked, skillNames)
+        : [];
     const saved = new Set(savedIds);
     const canPost = viewer?.role === "employer" && viewer.status === "active";
 
@@ -127,27 +137,61 @@ export default async function JobsPage({ searchParams }: { searchParams: Params 
                 </FilterPanel>
             </aside>
 
-            <section aria-labelledby="jobs-heading" className="min-w-0">
-                {results.length === 0 ? (
-                    <Card>
-                        <EmptyState icon={filtered ? SearchX : BriefcaseBusiness} title={filtered ? "No jobs match" : "No open jobs yet"}
-                            action={filtered ? <Button asChild variant="outline"><Link href="/jobs">Clear the filters</Link></Button> : undefined}>
-                            {filtered ? "Try fewer filters or another keyword." : "New jobs from verified employers will show here."}
-                        </EmptyState>
-                    </Card>
-                ) : (
-                    <Card className="px-4">
-                        <ul className="divide-y">
-                            {results.map(({ job, match }) => (
-                                <li key={job.id}>
-                                    <JobCard job={job} match={match}
-                                        extra={(guest || (isAlumni && job.posterId !== viewer.id)) && <SaveJobButton jobId={job.id} saved={saved.has(job.id)} />} />
-                                </li>
-                            ))}
-                        </ul>
-                    </Card>
+            <div className="min-w-0 space-y-6">
+                {searchRecommendations.length > 0 && viewer && (
+                    <section aria-labelledby="search-recs-heading" className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 id="search-recs-heading" className="flex items-center gap-2 text-base font-semibold">
+                                    <History className="h-4 w-4 text-primary" aria-hidden="true" />
+                                    Based on your recent searches
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Jobs matching your recent keywords and filters, with newer searches weighted higher.
+                                </p>
+                            </div>
+                            <ActionButton action={clearJobSearchHistoryAction} variant="ghost" size="sm" pendingText="Clearing...">
+                                Clear history
+                            </ActionButton>
+                        </div>
+                        <Card className="px-4">
+                            <ul className="divide-y">
+                                {searchRecommendations.map(({ job, match, reason }) => (
+                                    <li key={job.id}>
+                                        <JobCard job={job} match={match} reason={reason}
+                                            extra={job.posterId !== viewer.id && <SaveJobButton jobId={job.id} saved={saved.has(job.id)} />} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </Card>
+                    </section>
                 )}
-            </section>
+
+                <section aria-labelledby={searchRecommendations.length > 0 ? "all-jobs-heading" : "jobs-heading"} className="min-w-0 space-y-2">
+                    {searchRecommendations.length > 0 && (
+                        <h2 id="all-jobs-heading" className="text-base font-semibold">All recommended jobs</h2>
+                    )}
+                    {results.length === 0 ? (
+                        <Card>
+                            <EmptyState icon={filtered ? SearchX : BriefcaseBusiness} title={filtered ? "No jobs match" : "No open jobs yet"}
+                                action={filtered ? <Button asChild variant="outline"><Link href="/jobs">Clear the filters</Link></Button> : undefined}>
+                                {filtered ? "Try fewer filters or another keyword." : "New jobs from verified employers will show here."}
+                            </EmptyState>
+                        </Card>
+                    ) : (
+                        <Card className="px-4">
+                            <ul className="divide-y">
+                                {results.map(({ job, match }) => (
+                                    <li key={job.id}>
+                                        <JobCard job={job} match={match}
+                                            extra={(guest || (isAlumni && job.posterId !== viewer.id)) && <SaveJobButton jobId={job.id} saved={saved.has(job.id)} />} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </Card>
+                    )}
+                </section>
+            </div>
         </div>
         </>
     );

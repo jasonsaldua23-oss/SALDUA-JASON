@@ -77,7 +77,7 @@ describe("migrations", () => {
     it("handles concurrent migrations safely via advisory lock", async () => {
         const schema = tempSchema();
         const [a, b] = await Promise.all([migrate(MIGRATIONS_DIR, schema), migrate(MIGRATIONS_DIR, schema)]);
-        expect([...a, ...b].sort()).toEqual(["001_schema.sql", "002_server_only_access.sql", "003_indexes.sql", "004_two_factor_settings.sql"]);
+        expect([...a, ...b].sort()).toEqual(["001_schema.sql", "002_server_only_access.sql", "003_indexes.sql", "004_two_factor_settings.sql", "005_job_search_history.sql"]);
         const count = await query<{ c: number }>(`SELECT COUNT(*) AS c FROM "${schema}".settings`);
         expect(count.rows[0].c).toBe(2);
     });

@@ -13,6 +13,7 @@ import {
     APPLICATION_STATUSES, createJob, findApplicationById, getJob, isJobOpen, saveApplication, setApplicationStatus, setJobStatus, toggleSavedJob,
     updateJob, withdrawApplication,
 } from "@/models/job.model";
+import { clearJobSearches } from "@/models/jobSearch.model";
 import { getEmployerDetails } from "@/models/profile.model";
 import { findActiveSkill } from "@/models/skill.model";
 import { findUserById } from "@/models/user.model";
@@ -72,6 +73,14 @@ export const toggleSaveJobAction = async (jobId: number, _state: FormState): Pro
     revalidatePath("/jobs", "layout");
     revalidatePath("/career");
     return { ok: true, message: saved ? "Saved." : "Removed from saved jobs." };
+}
+
+export const clearJobSearchHistoryAction = async (_state: FormState): Promise<FormState> => {
+    const user = await signedIn();
+    if (user.role !== "alumni") return { message: "Only graduates can manage job search history." };
+    await clearJobSearches(user.id);
+    revalidatePath("/jobs");
+    return { ok: true, message: "Search history cleared." };
 }
 
 export const applyAction = async (jobId: number, _state: FormState, formData: FormData): Promise<FormState> => {

@@ -9,7 +9,7 @@ export const formatDate = (date: string) =>
     new Date(`${date}T00:00:00`).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
 
 // one job in a list: title, organization, place, type, and the viewer's match
-const JobCard = ({ job, match, extra }: { job: IJob, match?: MatchResult, extra?: React.ReactNode }) => (
+const JobCard = ({ job, match, reason, extra }: { job: IJob, match?: MatchResult, reason?: string, extra?: React.ReactNode }) => (
     <article aria-label={`${job.title} at ${job.orgName}`} className="flex gap-3 py-4">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-secondary text-primary">
             <Building2 className="h-6 w-6" aria-hidden="true" />
@@ -25,6 +25,7 @@ const JobCard = ({ job, match, extra }: { job: IJob, match?: MatchResult, extra?
             <p className="text-sm text-muted-foreground">
                 {[job.location || job.region, WORK_MODES[job.workMode], JOB_TYPES[job.jobType]].join(" · ")}
             </p>
+            {reason && <p className="mt-1 text-xs font-medium text-primary">{reason}</p>}
             {match && <p className="mt-1 text-xs text-muted-foreground">{match.summary}</p>}
             <p className="mt-1 text-xs text-muted-foreground">
                 Posted {timeAgo(job.createdAt)}
