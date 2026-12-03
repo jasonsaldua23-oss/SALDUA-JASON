@@ -89,7 +89,7 @@ export const collectMyData = async (user: IUser) => {
         account: {
             email: user.email, role: user.role, firstName: user.firstName, lastName: user.lastName, profileAddress: `/u/${user.slug}`, status: user.status,
             joinedAt: user.createdAt, emailConfirmedAt: user.emailVerifiedAt, verifiedAt: user.verifiedAt, lastSeenAt: user.lastSeenAt,
-            readReceipts: user.readReceipts,
+            readReceipts: user.readReceipts, twoFactorEnabled: user.twoFactorEnabled,
         },
         personalDetails: graduate ?? null,
         profile,

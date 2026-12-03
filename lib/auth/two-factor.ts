@@ -3,9 +3,37 @@ import { randomInt, timingSafeEqual } from "crypto";
 import { one, run, scalar, tx } from "@/lib/db";
 import { appUrl, sendMail } from "@/lib/mail";
 import { minutesFromNow, nowIso } from "@/lib/time";
-import { findUserById } from "@/models/user.model";
+import { findUserById, findUserRowById, setTwoFactorEnabled } from "@/models/user.model";
+import { lockedUntil, recordLoginAttempt } from "@/models/loginAttempt.model";
 import { randomToken, sha256 } from "./crypto";
+import { verifyPassword } from "./password";
 import { RESEND_COOLDOWN_SECONDS, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_CODE_MINUTES, TRUSTED_DEVICE_DAYS } from "./policy";
+
+export type TwoFactorPolicy = "required" | "optional" | "off";
+export const TWO_FACTOR_POLICIES: readonly TwoFactorPolicy[] = ["required", "optional", "off"];
+export const TWO_FACTOR_POLICY_LABELS: Record<TwoFactorPolicy, string> = {
+    required: "Required for everyone",
+    optional: "Optional (members choose)",
+    off: "Off for everyone",
+};
+
+export const getTwoFactorPolicy = async (): Promise<TwoFactorPolicy> => {
+    const value = await scalar<string>("SELECT value FROM settings WHERE key = 'two_factor_policy'");
+    return value === "optional" || value === "off" || value === "required" ? value : "required";
+}
+
+export const setTwoFactorPolicy = async (policy: TwoFactorPolicy) => {
+    await run(`
+        INSERT INTO settings (key, value, updated_at) VALUES ('two_factor_policy', $1, $2)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `, [policy, nowIso()]);
+}
+
+export const isTwoFactorRequiredForUser = (user: { twoFactorEnabled: boolean }, policy: TwoFactorPolicy) => {
+    if (policy === "required") return true;
+    if (policy === "off") return false;
+    return user.twoFactorEnabled;
+}
 
 const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, "0");
 const codeHash = (challengeId: string, code: string) => sha256(`${challengeId}:${code}`);
@@ -137,4 +165,39 @@ export const forgetTrustedDevices = async (userId: number, exceptToken?: string)
 
 export const cancelSignInChallenges = async (userId: number) => {
     await run("DELETE FROM sign_in_challenges WHERE user_id = $1", [userId]);
+}
+
+export type UpdateTwoFactorResult =
+    | { ok: true, enabled: boolean }
+    | { ok: false, reason: "policy_required" | "policy_off" | "missing_password" | "wrong_password" }
+    | { ok: false, reason: "locked", until: Date };
+
+export const updateUserTwoFactor = async (
+    userId: number,
+    enabled: boolean,
+    currentPassword?: string,
+    ip: string | null = null,
+): Promise<UpdateTwoFactorResult> => {
+    const policy = await getTwoFactorPolicy();
+    if (policy === "required") return { ok: false, reason: "policy_required" };
+    if (policy === "off") return { ok: false, reason: "policy_off" };
+
+    const row = await findUserRowById(userId);
+    if (!row) return { ok: false, reason: "wrong_password" };
+
+    if (!enabled) {
+        if (!currentPassword) return { ok: false, reason: "missing_password" };
+        const until = await lockedUntil(row.email);
+        if (until) return { ok: false, reason: "locked", until };
+        if (!(await verifyPassword(currentPassword, row.password_hash))) {
+            await recordLoginAttempt(row.email, ip, false);
+            return { ok: false, reason: "wrong_password" };
+        }
+    }
+
+    await tx(async () => {
+        await setTwoFactorEnabled(userId, enabled);
+        if (!enabled) await cancelSignInChallenges(userId);
+    });
+    return { ok: true, enabled };
 }

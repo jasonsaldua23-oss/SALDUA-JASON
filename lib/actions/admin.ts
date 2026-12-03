@@ -8,6 +8,7 @@ import { CAREER_AREAS, ROLE_LABELS, isCommunityRole } from "@/lib/constants";
 import { rejectSchema, staffAccountSchema } from "@/lib/validation/auth";
 import { approveUser, createStaffAccount, isWaitingForPassword, rejectUser, sendStaffPasswordLink } from "@/lib/auth/service";
 import { getCurrentUser, requestMeta } from "@/lib/auth/session";
+import { TWO_FACTOR_POLICY_LABELS, setTwoFactorPolicy } from "@/lib/auth/two-factor";
 import {
     addSkill, closeReports, deleteMessage, reviewCredential, rolesAvailableTo, saveMatchWeights, setCommentHidden, setCredentialActive,
     setJobHidden, setPostHidden, setRole, setSkillActive, setSuspended,
@@ -275,4 +276,17 @@ export const saveMatchWeightsAction = async (_state: FormState, formData: FormDa
         `Skills ${w.skills}, credentials ${w.cred}, experience ${w.exp}, preferences ${w.pref}`);
     revalidatePath("/", "layout");
     return { ok: true, message: "Match weights saved. Every score now uses them." };
+}
+
+const twoFactorPolicySchema = z.enum(["required", "optional", "off"], { error: "Choose a two-step sign-in policy." });
+
+export const saveTwoFactorPolicyAction = async (_state: FormState, formData: FormData): Promise<FormState> => {
+    const admin = await currentAdmin();
+    const parsed = twoFactorPolicySchema.safeParse(formData.get("policy"));
+    if (!parsed.success) return { message: "Choose a valid two-step sign-in policy." };
+    await setTwoFactorPolicy(parsed.data);
+    await log(admin, "two_factor_policy_changed", { type: "settings", label: "Two-step sign-in" }, TWO_FACTOR_POLICY_LABELS[parsed.data]);
+    revalidatePath("/admin/settings");
+    revalidatePath("/settings");
+    return { ok: true, message: `Two-step sign-in policy saved: ${TWO_FACTOR_POLICY_LABELS[parsed.data]}.` };
 }

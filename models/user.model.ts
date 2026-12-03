@@ -21,6 +21,7 @@ export interface IUser {
     createdAt: string,
     welcomePending: boolean,     // joined through the sign-up form and has not seen the welcome message yet
     readReceipts: boolean,       // shows "Seen" and "typing…" in messages (and sees others')
+    twoFactorEnabled: boolean,   // per-user preference when career services sets 2FA policy to "optional"
 }
 
 export interface UserRow {
@@ -40,6 +41,7 @@ export interface UserRow {
     created_at: string,
     welcome_pending: number,
     read_receipts: number,
+    two_factor_enabled: number,
 }
 
 export const toUser = (row: UserRow): IUser => ({
@@ -58,10 +60,14 @@ export const toUser = (row: UserRow): IUser => ({
     createdAt: row.created_at,
     welcomePending: row.welcome_pending === 1,
     readReceipts: row.read_receipts !== 0,
+    twoFactorEnabled: row.two_factor_enabled !== 0,
 });
 
 export const setReadReceipts = async (userId: number, on: boolean) =>
     (await run("UPDATE users SET read_receipts = $1, updated_at = $2 WHERE id = $3", [on ? 1 : 0, nowIso(), userId])).changes > 0;
+
+export const setTwoFactorEnabled = async (userId: number, enabled: boolean) =>
+    (await run("UPDATE users SET two_factor_enabled = $1, updated_at = $2 WHERE id = $3", [enabled ? 1 : 0, nowIso(), userId])).changes > 0;
 
 export const findUserRowByEmail = (email: string) =>
     one<UserRow>("SELECT * FROM users WHERE email = $1", [email.trim()]);

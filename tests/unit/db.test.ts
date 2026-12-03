@@ -77,9 +77,9 @@ describe("migrations", () => {
     it("handles concurrent migrations safely via advisory lock", async () => {
         const schema = tempSchema();
         const [a, b] = await Promise.all([migrate(MIGRATIONS_DIR, schema), migrate(MIGRATIONS_DIR, schema)]);
-        expect([...a, ...b].sort()).toEqual(["001_schema.sql", "002_server_only_access.sql", "003_indexes.sql"]);
+        expect([...a, ...b].sort()).toEqual(["001_schema.sql", "002_server_only_access.sql", "003_indexes.sql", "004_two_factor_settings.sql"]);
         const count = await query<{ c: number }>(`SELECT COUNT(*) AS c FROM "${schema}".settings`);
-        expect(count.rows[0].c).toBe(1);
+        expect(count.rows[0].c).toBe(2);
     });
 
     it("refuses student accounts: Skillbridge is for graduates and staff", async () => {
@@ -118,6 +118,6 @@ describe("migrations", () => {
         );
         expect(grants.rows[0].n).toBe(0);
         // The server connection still performs its normal queries.
-        expect((await query(`SELECT * FROM "${schema}".settings`)).rows).toHaveLength(1);
+        expect((await query(`SELECT * FROM "${schema}".settings`)).rows).toHaveLength(2);
     });
 });

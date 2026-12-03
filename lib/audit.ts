@@ -26,6 +26,8 @@ export const AUDIT_ACTIONS = {
     password_changed: { group: "security", label: "Password changed" },
     password_reset: { group: "security", label: "Password reset with an emailed link" },
     devices_forgotten: { group: "security", label: "Trusted devices forgotten" },
+    two_factor_enabled: { group: "security", label: "Turned on two-step sign-in" },
+    two_factor_disabled: { group: "security", label: "Turned off two-step sign-in" },
     data_exported: { group: "security", label: "Downloaded their own data" },
 
     account_created: { group: "accounts", label: "Joined Skillbridge" },
@@ -59,6 +61,7 @@ export const AUDIT_ACTIONS = {
     resource_saved: { group: "settings", label: "Learning resource saved" },
     resource_removed: { group: "settings", label: "Learning resource removed" },
     match_weights_changed: { group: "settings", label: "Match weights changed" },
+    two_factor_policy_changed: { group: "settings", label: "Two-step sign-in policy changed" },
     announcement_saved: { group: "settings", label: "Announcement saved" },
     announcement_removed: { group: "settings", label: "Announcement removed" },
     event_saved: { group: "settings", label: "Event saved" },

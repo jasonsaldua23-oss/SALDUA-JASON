@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Snowflake } from "lucide-react";
+import { ShieldCheck, Snowflake } from "lucide-react";
 import { MatchWeightsForm } from "@/components/admin/CatalogueForms";
+import TwoFactorPolicyForm from "@/components/admin/TwoFactorPolicyForm";
 import PageHeader from "@/components/layout/PageHeader";
 import ActionButton from "@/components/forms/ActionButton";
 import { setWeightsFrozenAction } from "@/lib/actions/evaluation";
 import { requireAdmin } from "@/lib/auth/guards";
+import { getTwoFactorPolicy } from "@/lib/auth/two-factor";
 import { dayLabel } from "@/lib/relative-time";
 import { countCases, weightsFrozenAt } from "@/models/evaluation.model";
 import { loadMatchWeights } from "@/models/job.model";
@@ -16,7 +18,9 @@ const PARTS = [["skills", "Skills"], ["cred", "Certificates and licences"], ["ex
 
 export default async function AdminSettingsPage() {
     await requireAdmin();
-    const [frozen, weights, cases] = await Promise.all([weightsFrozenAt(), loadMatchWeights(), countCases()]);
+    const [frozen, weights, cases, twoFactorPolicy] = await Promise.all([
+        weightsFrozenAt(), loadMatchWeights(), countCases(), getTwoFactorPolicy(),
+    ]);
 
     return (
         <div className="space-y-4">
@@ -57,6 +61,18 @@ export default async function AdminSettingsPage() {
                     ) : (
                         <ActionButton action={setWeightsFrozenAction.bind(null, true)} pendingText="Freezing…">Freeze the weights</ActionButton>
                     )}
+                </div>
+            </section>
+
+            <section aria-labelledby="two-factor-heading" className="rounded-2xl border bg-card p-5">
+                <h2 id="two-factor-heading" className="flex items-center gap-2 font-semibold">
+                    <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />Two-step sign-in (2FA)
+                </h2>
+                <p className="mb-4 mt-1 max-w-3xl text-sm text-muted-foreground">
+                    Choose whether accounts need a 6-digit emailed sign-in code on untrusted devices, or let each member decide in their Settings.
+                </p>
+                <div className="max-w-xl">
+                    <TwoFactorPolicyForm currentPolicy={twoFactorPolicy} />
                 </div>
             </section>
         </div>

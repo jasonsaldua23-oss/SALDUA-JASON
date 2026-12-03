@@ -3,8 +3,10 @@ import { one, run, scalar, withClient } from "@/lib/db";
 import { listOutbox } from "@/lib/mail";
 import { decryptField, encryptExistingPersonalData, encryptField, isEncrypted, resetEncryptionKey } from "@/lib/encryption";
 import {
-    checkSignInCode, countTrustedDevices, findSignInChallenge, forgetTrustedDevices, isTrustedDevice, resendSignInCode, startSignInChallenge, trustDevice,
+    checkSignInCode, countTrustedDevices, findSignInChallenge, forgetTrustedDevices, getTwoFactorPolicy, isTrustedDevice,
+    isTwoFactorRequiredForUser, resendSignInCode, setTwoFactorPolicy, startSignInChallenge, trustDevice, updateUserTwoFactor,
 } from "@/lib/auth/two-factor";
+import { LOCKOUT_ATTEMPTS } from "@/lib/auth/policy";
 import { listAudit, recordAudit } from "@/lib/audit";
 import { changePassword, requestPasswordReset, resetPasswordWithToken } from "@/lib/auth/service";
 import { getAlumniDetails, getGraduateDetails, saveGraduateDetails } from "@/models/profile.model";
@@ -194,6 +196,52 @@ describe("two-step sign-in", () => {
         expect(await isTrustedDevice(user.id, here)).toBe(false);
         expect(await findSignInChallenge(waiting)).toBeUndefined();
         expect((await listAudit({ q: user.email })).entries.map((entry) => entry.action)).toContain("password_reset");
+    });
+
+    it("enforces admin 2FA policy (required / optional / off) and password-checked member toggles", async () => {
+        const userId = await makeAlumni();
+        try {
+            // Default policy is required and users start with 2FA enabled
+            expect(await getTwoFactorPolicy()).toBe("required");
+            expect((await findUserById(userId))!.twoFactorEnabled).toBe(true);
+            expect(isTwoFactorRequiredForUser({ twoFactorEnabled: false }, "required")).toBe(true);
+            expect(isTwoFactorRequiredForUser({ twoFactorEnabled: true }, "off")).toBe(false);
+            expect(isTwoFactorRequiredForUser({ twoFactorEnabled: true }, "optional")).toBe(true);
+            expect(isTwoFactorRequiredForUser({ twoFactorEnabled: false }, "optional")).toBe(false);
+
+            // Blocked when admin policy is required or off
+            expect(await updateUserTwoFactor(userId, false, GOOD_PASSWORD)).toEqual({ ok: false, reason: "policy_required" });
+            await setTwoFactorPolicy("off");
+            expect(await getTwoFactorPolicy()).toBe("off");
+            expect(await updateUserTwoFactor(userId, true)).toEqual({ ok: false, reason: "policy_off" });
+
+            // Optional allows member toggle: disabling requires current password and cancels pending challenges
+            await setTwoFactorPolicy("optional");
+            expect(await updateUserTwoFactor(userId, false, "")).toEqual({ ok: false, reason: "missing_password" });
+            expect(await updateUserTwoFactor(userId, false, "WrongPass123!")).toEqual({ ok: false, reason: "wrong_password" });
+
+            const user = (await findUserById(userId))!;
+            const pending = await startSignInChallenge(user, "/feed");
+            expect(await updateUserTwoFactor(userId, false, GOOD_PASSWORD)).toEqual({ ok: true, enabled: false });
+            expect((await findUserById(userId))!.twoFactorEnabled).toBe(false);
+            expect(await findSignInChallenge(pending)).toBeUndefined();
+
+            // Re-enabling does not require password
+            expect(await updateUserTwoFactor(userId, true)).toEqual({ ok: true, enabled: true });
+            expect((await findUserById(userId))!.twoFactorEnabled).toBe(true);
+
+            // Repeated wrong passwords trigger lockout on disabling 2FA
+            const lockedUserId = await makeAlumni();
+            for (let i = 0; i < LOCKOUT_ATTEMPTS; i++) {
+                expect(await updateUserTwoFactor(lockedUserId, false, `BadPass${i}!!`)).toEqual({ ok: false, reason: "wrong_password" });
+            }
+            const locked = await updateUserTwoFactor(lockedUserId, false, GOOD_PASSWORD);
+            expect(locked.ok).toBe(false);
+            if (!locked.ok) expect(locked.reason).toBe("locked");
+            expect((await findUserById(lockedUserId))!.twoFactorEnabled).toBe(true);
+        } finally {
+            await setTwoFactorPolicy("required");
+        }
     });
 });
 

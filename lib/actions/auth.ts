@@ -11,7 +11,10 @@ import {
 } from "@/lib/auth/session";
 import { homePathFor, isPastSignUp } from "@/lib/auth/guards";
 import { RESET_PASSWORD_TOKEN_MINUTES, TRUSTED_DEVICE_DAYS } from "@/lib/auth/policy";
-import { checkSignInCode, forgetTrustedDevices, isTrustedDevice, resendSignInCode, startSignInChallenge } from "@/lib/auth/two-factor";
+import {
+    checkSignInCode, forgetTrustedDevices, getTwoFactorPolicy, isTrustedDevice, isTwoFactorRequiredForUser,
+    resendSignInCode, startSignInChallenge, updateUserTwoFactor,
+} from "@/lib/auth/two-factor";
 import { recordAudit } from "@/lib/audit";
 import { ROLE_LABELS } from "@/lib/constants";
 import { deleteAccount } from "@/lib/my-data";
@@ -54,6 +57,18 @@ export const loginAction = async (_state: FormState, formData: FormData): Promis
     const user = result.user;
     const home = homePathFor(user);
     const next = isPastSignUp(user) ? safeNextPath(formData.get("next"), home) : home;
+
+    const policy = await getTwoFactorPolicy();
+    if (!isTwoFactorRequiredForUser(user, policy)) {
+        await startSession(user.id);
+        await recordAudit({
+            action: "sign_in",
+            actor: user,
+            details: policy === "off" ? "Two-step sign-in disabled site-wide" : "Two-step sign-in turned off by account owner",
+            ip,
+        });
+        redirect(next);
+    }
 
     if (await isTrustedDevice(user.id, deviceToken())) {
         await startSession(user.id);
@@ -195,4 +210,29 @@ export const forgetDevicesAction = async (_state: FormState): Promise<FormState>
     await recordAudit({ action: "devices_forgotten", actor: user, ip: requestMeta().ip });
     revalidatePath("/settings");
     return { ok: true, message: "Done. Every device, this one too, will ask for a sign-in code next time." };
+}
+
+export const setTwoFactorAction = async (enabled: boolean, _state: FormState, formData: FormData): Promise<FormState> => {
+    const user = await getCurrentUser();
+    if (!user) redirect("/login");
+
+    const { ip } = requestMeta();
+    const currentPassword = String(formData.get("currentPassword") ?? "");
+    const result = await updateUserTwoFactor(user.id, enabled, currentPassword, ip);
+    if (!result.ok) {
+        if (result.reason === "policy_required") return { message: "Two-step sign-in is required for all accounts by career services." };
+        if (result.reason === "policy_off") return { message: "Two-step sign-in is currently turned off site-wide by career services." };
+        if (result.reason === "missing_password") return { errors: { currentPassword: ["Enter your current password to turn off two-step sign-in."] } };
+        if (result.reason === "locked") {
+            const minutes = Math.max(1, Math.ceil((result.until.getTime() - Date.now()) / 60_000));
+            return { message: `Too many failed password attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, or reset your password.` };
+        }
+        return { errors: { currentPassword: ["That is not your current password."] } };
+    }
+    await recordAudit({ action: enabled ? "two_factor_enabled" : "two_factor_disabled", actor: user, ip });
+    revalidatePath("/settings");
+    return {
+        ok: true,
+        message: enabled ? "Two-step sign-in is now on for your account." : "Two-step sign-in is now off for your account.",
+    };
 }

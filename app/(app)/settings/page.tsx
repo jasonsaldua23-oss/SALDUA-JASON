@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import ChangePasswordForm from "@/components/auth/ChangePasswordForm";
 import DeleteAccountForm from "@/components/auth/DeleteAccountForm";
+import TwoFactorToggleForm from "@/components/auth/TwoFactorToggleForm";
 import ThemeChoice from "@/components/theme/ThemeChoice";
 import { Button } from "@/components/ui/button";
 import MyDetailsForm from "@/components/profile/MyDetailsForm";
@@ -10,7 +11,7 @@ import ResearchConsentCard from "@/components/evaluation/ResearchConsentCard";
 import ActionButton from "@/components/forms/ActionButton";
 import { forgetDevicesAction } from "@/lib/actions/auth";
 import { deviceToken } from "@/lib/auth/session";
-import { countTrustedDevices, trustedUntil } from "@/lib/auth/two-factor";
+import { countTrustedDevices, getTwoFactorPolicy, isTwoFactorRequiredForUser, trustedUntil } from "@/lib/auth/two-factor";
 import { dayLabel } from "@/lib/relative-time";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAppUser } from "@/lib/auth/guards";
@@ -25,11 +26,13 @@ const STATUS_LABEL = { active: "Verified", pending: "Waiting for verification", 
 
 export default async function SettingsPage() {
     const user = await requireAppUser();
-    const [details, trustedHere, trustedCount] = await Promise.all([
+    const [details, trustedHere, trustedCount, twoFactorPolicy] = await Promise.all([
         user.role === "alumni" ? getGraduateDetails(user.id) : Promise.resolve(undefined),
         trustedUntil(user.id, deviceToken()),
         countTrustedDevices(user.id),
+        getTwoFactorPolicy(),
     ]);
+    const twoFactorActive = isTwoFactorRequiredForUser(user, twoFactorPolicy);
 
     return (
         <div className="mx-auto max-w-2xl space-y-4">
@@ -90,10 +93,21 @@ export default async function SettingsPage() {
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                     <p>
-                        {trustedHere ? <>This device is trusted until <strong>{dayLabel(trustedHere)}</strong>.</> : "This device is not trusted, so it asks for a code each time you sign in."}
-                        {" "}Trusted devices: <strong className="tabular">{trustedCount}</strong>.
+                        Two-step sign-in is <strong>{twoFactorActive ? "on" : "off"}</strong>
+                        {twoFactorPolicy === "required" && " (required for all accounts by career services)"}
+                        {twoFactorPolicy === "off" && " (turned off site-wide by career services)"}
+                        {twoFactorPolicy === "optional" && " for your account"}.
                     </p>
-                    {trustedCount > 0 && <ActionButton action={forgetDevicesAction} variant="outline" pendingText="Forgetting…">Forget all trusted devices</ActionButton>}
+                    {twoFactorActive && (
+                        <>
+                            <p>
+                                {trustedHere ? <>This device is trusted until <strong>{dayLabel(trustedHere)}</strong>.</> : "This device is not trusted, so it asks for a code each time you sign in."}
+                                {" "}Trusted devices: <strong className="tabular">{trustedCount}</strong>.
+                            </p>
+                            {trustedCount > 0 && <ActionButton action={forgetDevicesAction} variant="outline" pendingText="Forgetting…">Forget all trusted devices</ActionButton>}
+                        </>
+                    )}
+                    {twoFactorPolicy === "optional" && <TwoFactorToggleForm enabled={user.twoFactorEnabled} />}
                 </CardContent>
             </Card>
             <Card>
