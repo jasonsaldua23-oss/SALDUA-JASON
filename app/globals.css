@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Skillbridge palette: white surfaces, one green for actions and the current page, a pale green tint for highlights,
+     and neutral greys for everything secondary. Colour only where it means something; flat colours, no gradients. */
+  :root {
+    --background: 150 12% 97%;        /* page #f6f8f7 */
+    --foreground: 155 23% 10%;        /* text #14201b */
+
+    --card: 0 0% 100%;
+    --card-foreground: 155 23% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 155 23% 10%;
+
+    --primary: 163 94% 24%;           /* green #047857: buttons, links, the current page */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 147 45% 93%;         /* green tint #e6f4ec: highlights and chips */
+    --secondary-foreground: 164 88% 20%;
+
+    --muted: 140 12% 95%;
+    --muted-foreground: 155 6% 38%;   /* #5b6762, secondary text */
+
+    --accent: 150 18% 95%;            /* hover fill */
+    --accent-foreground: 155 23% 10%;
+
+    --destructive: 0 72% 42%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 150 12% 90%;
+    --input: 150 10% 82%;
+    --ring: 163 94% 30%;
+
+    --gold: 42 69% 52%;               /* the bridge deck in the logo */
+
+    /* match status: always shown with a text label, never colour alone */
+    --met: 175 77% 26%;               /* teal #0f766e */
+    --unmet: 17 88% 40%;              /* #c2410c */
+    --unknown: 40 100% 29%;           /* #946200 */
+
+    --radius: 0.75rem;
+
+    /* the default avatar silhouette */
+    --avatar-bg: 150 6% 85%;
+    --avatar-figure: 150 10% 96%;
+  }
+
+  /* Dark mode (Settings → Appearance; light stays the default). The same roles in a darker key: a lighter green
+     carries actions with dark text on it, so both green text and green buttons stay above 4.5:1. */
+  .dark {
+    color-scheme: dark;
+    --background: 160 14% 7%;         /* #0f1512 */
+    --foreground: 150 12% 92%;
+
+    --card: 160 12% 10%;              /* #161d1a */
+    --card-foreground: 150 12% 92%;
+
+    --popover: 160 12% 11%;
+    --popover-foreground: 150 12% 92%;
+
+    --primary: 158 64% 52%;           /* #34d399 */
+    --primary-foreground: 166 91% 9%; /* #022c22 */
+
+    --secondary: 160 30% 16%;         /* dark green tint for highlights and chips */
+    --secondary-foreground: 152 60% 75%;
+
+    --muted: 160 10% 15%;
+    --muted-foreground: 150 8% 65%;
+
+    --accent: 160 10% 16%;
+    --accent-foreground: 150 12% 92%;
+
+    --destructive: 0 84% 70%;         /* light red, with dark text on it */
+    --destructive-foreground: 0 60% 12%;
+
+    --border: 160 8% 20%;
+    --input: 160 8% 28%;
+    --ring: 158 64% 52%;
+
+    --gold: 42 69% 58%;
+
+    --met: 168 60% 55%;
+    --unmet: 20 90% 65%;
+    --unknown: 43 90% 60%;
+
+    --avatar-bg: 160 8% 24%;
+    --avatar-figure: 160 8% 40%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "tnum" 0;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2 {
+    letter-spacing: -0.01em;
+  }
+  /* headings break into even lines; paragraphs avoid a single word on the last line */
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p, li, dd {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: hsl(var(--secondary));
+    color: hsl(var(--secondary-foreground));
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Drop-down lists look the same in every browser: the field's own border and corners, and one chevron at the right */
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6762' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+    padding-right: 2.25rem;
+  }
+  .dark select:not([multiple]):not([size]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3b1ab' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
+/* One type scale for the whole app. Page titles and section titles are set here once, so every page reads the same. */
+@layer components {
+  /* the title at the top of a page (components/layout/PageHeader.tsx) */
+  .page-title {
+    @apply text-2xl font-semibold leading-tight text-foreground sm:text-[1.75rem];
+    letter-spacing: -0.02em;
+  }
+  /* the line under a page title saying what the page is for */
+  .page-description {
+    @apply mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-[0.9375rem] sm:leading-relaxed;
+  }
+  /* the title of a card or a part of a page */
+  .section-title {
+    @apply text-base font-semibold leading-snug text-foreground;
+  }
+  /* a small grey heading over a group of links or numbers (sentence case, never all capitals) */
+  .group-label {
+    @apply text-[0.8125rem] font-medium text-muted-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
