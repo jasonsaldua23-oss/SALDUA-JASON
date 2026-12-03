@@ -2,16 +2,17 @@
 import { recordAudit, personLabel } from "@/lib/audit";
 import { appUrl, sendMail } from "@/lib/mail";
 import { notifyUser } from "@/lib/notify";
-import { createAccount } from "./service";
 import {
     INVITE_DAYS, acceptInvite, createInvite, findUsableInvite, getInvite, hasOpenInvite, inviteAcceptedBy, renewInvite, type IInvite,
 } from "@/models/invite.model";
-import { findUserById, findUserRowByEmail, setVerificationDecision, type IUser } from "@/models/user.model";
-import { run, scalar } from "@/lib/db";
+import { findUserById, findUserRowByEmail, insertUser, setVerificationDecision, type IUser } from "@/models/user.model";
+import { isUniqueViolation, scalar, tx } from "@/lib/db";
+import { hashPassword } from "./password";
 
 const inviteEmail = async (to: string, orgName: string, message: string, token: string, inviter: string) => sendMail({
     to,
     subject: `${orgName} is invited to Skillbridge`,
+    sensitive: true,
     text: [
         "Hello,",
         "",
@@ -52,14 +53,24 @@ export const joinFromInvite = async (token: string, input: { firstName: string, 
     const invite = await findUsableInvite(token);
     if (!invite) return { ok: false, error: "invalid" };
     if (await findUserRowByEmail(invite.email)) return { ok: false, error: "has_account" };
-    const userId = await createAccount({
-        role: "employer", ...input, email: invite.email, status: "onboarding", emailVerified: true, welcome: true,
-    });
-    if (!(await acceptInvite(invite.id, userId))) {
-        await run("DELETE FROM users WHERE id = $1", [userId]);
-        return { ok: false, error: "invalid" };
+    const passwordHash = await hashPassword(input.password);
+    try {
+        return await tx(async () => {
+            if (await findUserRowByEmail(invite.email)) return { ok: false as const, error: "has_account" as const };
+            const userId = await insertUser({
+                role: "employer", firstName: input.firstName, lastName: input.lastName,
+                email: invite.email, passwordHash, status: "onboarding", emailVerified: true, welcome: true,
+            });
+            if (!(await acceptInvite(invite.id, userId))) {
+                throw Object.assign(new Error("invite_invalid"), { code: "INVITE_INVALID" });
+            }
+            return { ok: true as const, user: (await findUserById(userId))!, invite };
+        });
+    } catch (error) {
+        if ((error as { code?: string })?.code === "INVITE_INVALID") return { ok: false, error: "invalid" };
+        if (isUniqueViolation(error, "users_email_key")) return { ok: false, error: "has_account" };
+        throw error;
     }
-    return { ok: true, user: (await findUserById(userId))!, invite };
 }
 
 export const verifyIfInvited = async (user: IUser, ip: string | null) => {

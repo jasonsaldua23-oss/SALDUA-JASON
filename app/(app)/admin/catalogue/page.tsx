@@ -4,6 +4,7 @@ import { AddSkillForm, CredentialReviewForm, ResourceForm } from "@/components/a
 import ActionButton from "@/components/forms/ActionButton";
 import { Badge } from "@/components/ui/badge";
 import { deleteResourceAction, setCredentialActiveAction, setSkillActiveAction } from "@/lib/actions/admin";
+import { requireAdmin } from "@/lib/auth/guards";
 import { listCredentialsForAdmin, listSkillsForAdmin } from "@/models/admin.model";
 import { listResources } from "@/models/plan.model";
 
@@ -13,6 +14,7 @@ const TABS = { skills: "Skills", credentials: "Certificates and licences", resou
 type Tab = keyof typeof TABS;
 
 export default async function AdminCataloguePage({ searchParams }: { searchParams: { tab?: string } }) {
+    await requireAdmin();
     const tab: Tab = searchParams.tab && searchParams.tab in TABS ? searchParams.tab as Tab : "skills";
     const [skills, credentials] = await Promise.all([listSkillsForAdmin(), listCredentialsForAdmin()]);
 

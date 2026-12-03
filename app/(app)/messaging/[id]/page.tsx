@@ -5,7 +5,9 @@ import { MarkConversationRead } from "@/components/messaging/MarkRead";
 import MessageComposer from "@/components/messaging/MessageComposer";
 import MessageThread from "@/components/messaging/MessageThread";
 import { sendMessageAction } from "@/lib/actions/messaging";
+import { isCommunityRole } from "@/lib/constants";
 import { fileUrl } from "@/lib/files";
+import { parsePositiveInt } from "@/lib/forms";
 import { canMessage } from "@/lib/messaging-rules";
 import { clockTime, dayLabel } from "@/lib/relative-time";
 import { getViewer } from "@/lib/viewer";
@@ -18,8 +20,9 @@ export const metadata: Metadata = { title: "Messages" };
 
 export default async function ConversationPage({ params }: { params: { id: string } }) {
     const viewer = await getViewer();
-    const id = Number(params.id);
-    if (!Number.isInteger(id) || !(await isMember(id, viewer.id))) return <NotFoundCard />;
+    if (!isCommunityRole(viewer.role)) return <NotFoundCard />;
+    const id = parsePositiveInt(params.id);
+    if (!id || !(await isMember(id, viewer.id))) return <NotFoundCard />;
     const otherId = await otherMemberId(id, viewer.id);
     const other = await findUserById(otherId ?? 0);
     if (!other) return <NotFoundCard />;

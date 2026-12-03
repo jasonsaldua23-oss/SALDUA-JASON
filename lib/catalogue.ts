@@ -22,7 +22,7 @@ export const seedCatalogue = async (_unused?: unknown) => {
         );
         const skillRows = await all<{ id: number, name: string }>("SELECT id, name FROM skills");
         const credRows = await all<{ id: number, normalized_name: string }>("SELECT id, normalized_name FROM credentials");
-        const skillByName = new Map(skillRows.map((r) => [r.name, r.id]));
+        const skillByName = new Map(skillRows.map((r) => [r.name.toLowerCase(), r.id]));
         const credByNorm = new Map(credRows.map((r) => [r.normalized_name, r.id]));
 
         await run(
@@ -33,7 +33,7 @@ export const seedCatalogue = async (_unused?: unknown) => {
              ON CONFLICT DO NOTHING`,
             [
                 STARTER_RESOURCES.map((r) => r.kind),
-                STARTER_RESOURCES.map((r) => (r.kind === "skill" ? (skillByName.get(r.target) ?? null) : null)),
+                STARTER_RESOURCES.map((r) => (r.kind === "skill" ? (skillByName.get(r.target.toLowerCase()) ?? null) : null)),
                 STARTER_RESOURCES.map((r) => (r.kind === "credential" ? (credByNorm.get(normalizeCredential(r.target)) ?? null) : null)),
                 STARTER_RESOURCES.map((r) => r.title),
                 STARTER_RESOURCES.map((r) => r.format),

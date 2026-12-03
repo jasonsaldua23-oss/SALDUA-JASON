@@ -64,6 +64,17 @@ describe("finding a mentor", () => {
 });
 
 describe("mentorships", () => {
+    // Regression: accepting different requests at once must share the mentor's capacity lock.
+    it("does not exceed capacity when two requests are accepted concurrently", async () => {
+        const mentor = await makeAlumni(), a = await makeAlumni(), b = await makeAlumni();
+        await saveMentorSettings(mentor, mentorSettings(["Job hunting and interviews"], 1));
+        const first = await createMentorship(a, mentor, "Job hunting and interviews", "Please help me.");
+        const second = await createMentorship(b, mentor, "Job hunting and interviews", "Please help me too.");
+        const results = await Promise.all([
+            respondToMentorship(first, mentor, true, ""), respondToMentorship(second, mentor, true, ""),
+        ]);
+        expect(results.sort()).toEqual(["accepted", "full"]);
+    });
     it("lets the mentor accept within their limit, and opens messaging between the two", async () => {
         const mentor = await makeAlumni({ gradYear: 2015 }), a = await makeAlumni(), b = await makeAlumni();
         await saveMentorSettings(mentor, mentorSettings(["Job hunting and interviews"], 1));

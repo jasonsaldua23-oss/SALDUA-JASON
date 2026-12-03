@@ -24,7 +24,10 @@ export const jobSchema = z.object({
         .transform((value) => value || null),
     skills: z.array(z.object({ skillId: z.coerce.number().int().positive(), level, essential: z.boolean() }))
         .min(1, "Add at least one skill the job needs.").max(15, "List at most 15 skills."),
-    credentials: z.array(z.object({ name: text(150).min(2, "Enter the credential's name."), mandatory: z.boolean() })).max(8, "List at most 8 credentials."),
+    credentials: z.array(z.object({
+        name: text(150).min(2, "Enter the credential's name.").refine((v) => normalizeCredential(v).length >= 2, "Include letters or numbers in the credential's name."),
+        mandatory: z.boolean(),
+    })).max(8, "List at most 8 credentials."),
 }).superRefine((job, ctx) => {
     const skillIds = job.skills.map((skill) => skill.skillId);
     if (new Set(skillIds).size !== skillIds.length) ctx.addIssue({ code: "custom", message: "Each skill can be listed once.", path: ["skills"] });

@@ -3,6 +3,8 @@ import { inputClass } from "@/components/forms/FormField";
 import Bars from "@/components/reports/Bars";
 import { Button } from "@/components/ui/button";
 import { EMPLOYMENT_STATUSES } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
+import { masked, suppressDistribution } from "@/lib/outcomes";
 import { MIN_GROUP, employmentStatusOf, summarize } from "@/lib/tracer";
 import { listTracerResponses, tracerCoverage } from "@/models/campus.model";
 import { directoryBatches, directoryPrograms } from "@/models/directory.model";
@@ -12,7 +14,7 @@ const percent = (part: number, whole: number) => (whole ? Math.round((part / who
 // Tracer survey results, for career services (Admin → Tracer results) and faculty (Outcomes → Tracer results).
 // Aggregates only: a group with fewer than MIN_GROUP responses shows nothing.
 const TracerResults = async ({ searchParams }: { searchParams: { batch?: string, spec?: string } }) => {
-    const gradYear = Number(searchParams.batch) || undefined;
+    const gradYear = parsePositiveInt(searchParams.batch) ?? undefined;
     const [programs, batches] = await Promise.all([directoryPrograms(), directoryBatches()]);
     const program = programs.find((p) => p === searchParams.spec);
     const filters = { gradYear, program };
@@ -51,9 +53,18 @@ const TracerResults = async ({ searchParams }: { searchParams: { batch?: string,
                     <Button type="submit" variant="outline">Show</Button>
                 </form>
                 <dl className="grid grid-cols-3 gap-3">
-                    <div className="rounded-md bg-muted p-3"><dt className="text-xs text-muted-foreground">Verified alumni</dt><dd className="tabular text-2xl font-bold">{coverage.alumni}</dd></div>
-                    <div className="rounded-md bg-muted p-3"><dt className="text-xs text-muted-foreground">Responses</dt><dd className="tabular text-2xl font-bold">{coverage.responded}</dd></div>
-                    <div className="rounded-md bg-muted p-3"><dt className="text-xs text-muted-foreground">Response rate</dt><dd className="tabular text-2xl font-bold">{percent(coverage.responded, coverage.alumni)}%</dd></div>
+                    <div className="rounded-md bg-muted p-3">
+                        <dt className="text-xs text-muted-foreground">Verified alumni</dt>
+                        <dd className="tabular text-2xl font-bold">{coverage.alumni > 0 && coverage.alumni < MIN_GROUP ? `< ${MIN_GROUP}` : coverage.alumni}</dd>
+                    </div>
+                    <div className="rounded-md bg-muted p-3">
+                        <dt className="text-xs text-muted-foreground">Responses</dt>
+                        <dd className="tabular text-2xl font-bold">{coverage.responded > 0 && coverage.responded < MIN_GROUP ? `< ${MIN_GROUP}` : coverage.responded}</dd>
+                    </div>
+                    <div className="rounded-md bg-muted p-3">
+                        <dt className="text-xs text-muted-foreground">Response rate</dt>
+                        <dd className="tabular text-2xl font-bold">{coverage.responded > 0 && coverage.responded < MIN_GROUP ? "–" : `${percent(coverage.responded, coverage.alumni)}%`}</dd>
+                    </div>
                 </dl>
             </section>
 
@@ -66,18 +77,22 @@ const TracerResults = async ({ searchParams }: { searchParams: { batch?: string,
                 <>
                     <section aria-labelledby="status-heading" className="rounded-2xl border bg-card p-5">
                         <h2 id="status-heading" className="mb-3 font-semibold">Employment status</h2>
-                        <Bars rows={statuses.map(({ status, count }) => ({ label: status, count }))} total={rows.length} />
+                        <Bars rows={suppressDistribution(statuses.map(({ status, count }) => ({ label: status, count: masked(count) })))} total={rows.length} minGroup={MIN_GROUP} />
                     </section>
                     {summary.questions.filter((q) => q.asked > 0).map((question) => (
                         <section key={question.key} aria-label={question.label} className="rounded-2xl border bg-card p-5">
                             <h2 className="font-semibold">{question.label}</h2>
-                            <p className="mb-3 text-xs text-muted-foreground">{question.asked} answered{question.asked < rows.length && " (asked only when it applied)"}</p>
-                            {question.asked < MIN_GROUP
-                                ? <p className="text-sm text-muted-foreground">Fewer than {MIN_GROUP} answers: hidden.</p>
-                                : <Bars rows={question.counts.map(({ option, count }) => ({ label: option, count }))} total={question.asked} />}
+                            {question.asked < MIN_GROUP ? (
+                                <p className="mt-1 text-sm text-muted-foreground">Fewer than {MIN_GROUP} answers: hidden.</p>
+                            ) : (
+                                <>
+                                    <p className="mb-3 text-xs text-muted-foreground">{question.asked} answered{question.asked < rows.length && " (asked only when it applied)"}</p>
+                                    <Bars rows={suppressDistribution(question.counts.map(({ option, count }) => ({ label: option, count: masked(count) })))} total={question.asked} minGroup={MIN_GROUP} />
+                                </>
+                            )}
                         </section>
                     ))}
-                    {summary.suggestions.length > 0 && (
+                    {summary.suggestions.length >= MIN_GROUP && (
                         <section aria-labelledby="suggestions-heading" className="rounded-2xl border bg-card p-5">
                             <h2 id="suggestions-heading" className="mb-2 font-semibold">Curriculum suggestions ({summary.suggestions.length})</h2>
                             <ul className="space-y-2 text-sm">{summary.suggestions.map((text, i) => <li key={i} className="whitespace-pre-line rounded-md bg-muted/50 p-3">{text}</li>)}</ul>

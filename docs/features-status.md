@@ -1,6 +1,6 @@
 # Features: done, not done, known limits
 
-As of 2026-11-13. Everything in "Done" runs locally and is covered by automated tests (140 unit tests, and browser tests on desktop and phone sizes).
+Implementation inventory updated 2026-12-03. This list describes implemented features, not a production certification. See the system audit report for measured test results and remaining deployment blockers.
 
 ## Done
 
@@ -28,20 +28,20 @@ As of 2026-11-13. Everything in "Done" runs locally and is covered by automated 
 | Security | Date of birth, mobile number and student ID encrypted in the database (AES-256-GCM, key kept outside the database: `DATA_ENCRYPTION_KEY` or `data/encryption.key`). Audit log of sign-ins, security events and every career services decision at Admin → Audit log (search, filter by kind, 50 per page); entries cannot be changed or deleted. |
 | Quality | Server-side validation on every form, ownership checks on every action, uploads checked by content, accessibility checked with axe on every main page (WCAG 2.1 AA, no serious issues), no sideways scrolling at phone width, demo data for every role, user guides, schema document. |
 
-## Not done (left for after the 2-week build)
+## Deployment work and later features
 
 | Item | Why it matters / how it would work |
 |---|---|
 | Real email delivery | Built in; set `SMTP_HOST` and the other mail settings. Until then emails stay in `/dev/mailbox`. |
-| Putting it online | Needs a host that keeps a file on disk (SQLite) or a move to a hosted database; plus HTTPS and backups. |
-| Event RSVPs and calendar files | Events show links but do not track who is coming. |
-| Link previews | Links in posts show as links, without a title or image card. |
-| Read receipts and typing indicators | Messages show unread counts only. |
-| Evidence review | Skills and certificates are self-reported; there is no upload of certificates for career services to check. |
-| Employer invitations | Employers sign up themselves; career services cannot invite them by email yet. |
-| Faculty reports and the research evaluation module | From the Skillbridge 2.0 proposal; not part of this build. |
-| Download or delete my data | Members cannot yet export or erase their own data themselves. |
-| Dark mode | Not built. |
+| Putting it online | PostgreSQL integration is implemented. Hosting still needs HTTPS, persistent uploads, a retained encryption key, SMTP, verified database TLS, backups, and patched dependencies. |
+| Event RSVPs and calendar files | Implemented: going/interested responses, capacity checks, calendar export and attendee reports. |
+| Link previews | Implemented: server-fetched title/description with address filtering and cached results. |
+| Read receipts and typing indicators | Implemented, with a member preference. |
+| Evidence review | Implemented: certificate uploads, owner/admin access and review decisions. |
+| Employer invitations | Implemented: career services invitations and employer onboarding. |
+| Faculty reports and the research evaluation module | Implemented: role-specific reports, consent, understanding checks, feedback and blinded ratings. |
+| Download or delete my data | Implemented in Settings. |
+| Dark mode | Implemented through the theme setting. |
 
 ## Known limits
 

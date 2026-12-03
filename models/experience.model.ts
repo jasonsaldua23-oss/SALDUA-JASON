@@ -24,6 +24,24 @@ export const listExperience = (userId: number) =>
         ORDER BY (end_month IS NOT NULL), COALESCE(end_month, '9999-99') DESC, start_month DESC, id DESC
     `, [userId]);
 
+export const listExperienceByUsers = async (userIds: number[]): Promise<Map<number, IExperience[]>> => {
+    const byUser = new Map<number, IExperience[]>();
+    const unique = Array.from(new Set(userIds));
+    if (unique.length === 0) return byUser;
+    const rows = await all<IExperience & { userId: number }>(`
+        SELECT user_id AS "userId", id, title, company, career_area AS "careerArea", employment_type AS "employmentType", location,
+               start_month AS "startMonth", end_month AS "endMonth", description
+        FROM experience WHERE user_id = ANY($1::int[])
+        ORDER BY (end_month IS NOT NULL), COALESCE(end_month, '9999-99') DESC, start_month DESC, id DESC
+    `, [unique]);
+    for (const { userId, ...exp } of rows) {
+        const list = byUser.get(userId);
+        if (list) list.push(exp);
+        else byUser.set(userId, [exp]);
+    }
+    return byUser;
+}
+
 // adds a new entry, or updates one the person owns; returns false when the entry is not theirs
 export const saveExperience = async (userId: number, input: ExperienceInput, id?: number) => {
     if (id === undefined) {

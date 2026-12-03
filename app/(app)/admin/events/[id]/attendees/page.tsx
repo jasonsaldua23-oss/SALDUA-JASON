@@ -6,7 +6,9 @@ import EmptyState from "@/components/EmptyState";
 import { eventWhen } from "@/components/campus/EventItem";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/guards";
 import { ROLE_LABELS } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
 import { dayLabel } from "@/lib/relative-time";
 import { getEvent, listAttendees } from "@/models/campus.model";
 
@@ -14,7 +16,9 @@ export const metadata: Metadata = { title: "Attendees" };
 
 // who said they are going to an event, or interested, for career services
 export default async function AttendeesPage({ params }: { params: { id: string } }) {
-    const event = await getEvent(Number(params.id) || 0);
+    await requireAdmin();
+    const id = parsePositiveInt(params.id);
+    const event = id ? await getEvent(id) : undefined;
     if (!event) return <NotFoundCard />;
     const attendees = await listAttendees(event.id);
     const going = attendees.filter((a) => a.status === "going").length;

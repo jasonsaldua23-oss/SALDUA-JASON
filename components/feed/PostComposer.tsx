@@ -25,6 +25,10 @@ const ComposerForm = ({ author, close }: { author: Author, close: () => void }) 
     const e = state.errors ?? {};
 
     useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+    // React resets uncontrolled file inputs on server-action submission; clear the local preview so UI stays accurate
+    useEffect(() => {
+        if (!state.ok && (state.errors || state.message)) setPreview(null);
+    }, [state]);
 
     const chooseImage = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];

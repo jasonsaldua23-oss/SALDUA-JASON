@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import NotFoundCard from "@/components/layout/NotFoundCard";
 import JobForm from "@/components/jobs/JobForm";
+import { parsePositiveInt } from "@/lib/forms";
 import { getViewer } from "@/lib/viewer";
 import { listCredentialSuggestions } from "@/models/certification.model";
 import { getJob } from "@/models/job.model";
@@ -9,7 +10,9 @@ import { listCatalogueSkills } from "@/models/skill.model";
 export const metadata: Metadata = { title: "Edit job" };
 
 export default async function EditJobPage({ params }: { params: { id: string } }) {
-    const [viewer, job] = await Promise.all([getViewer(), getJob(Number(params.id) || 0)]);
+    const viewer = await getViewer();
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
     // only the employer who posted it
     if (!job || job.posterId !== viewer.id || viewer.role !== "employer") return <NotFoundCard />;
 

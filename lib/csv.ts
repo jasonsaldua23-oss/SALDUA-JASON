@@ -3,7 +3,7 @@
 // quote when needed, and keep spreadsheet programs from running cell text as a formula
 export const csvCell = (value: string | number | null | undefined) => {
     const text = value === null || value === undefined ? "" : String(value);
-    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    const safe = /^[\t\r]|^\s*[=+\-@|]/.test(text) ? `'${text}` : text;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

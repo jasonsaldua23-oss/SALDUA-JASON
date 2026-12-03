@@ -7,16 +7,18 @@ import { formatDate } from "@/components/jobs/JobCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { deleteAnnouncementAction } from "@/lib/actions/campus";
+import { requireAdmin } from "@/lib/auth/guards";
 import { dayLabel } from "@/lib/relative-time";
-import { nowIso } from "@/lib/time";
+import { manilaToday } from "@/lib/time";
 import { AUDIENCES, listAllAnnouncements } from "@/models/campus.model";
 import PageHeader from "@/components/layout/PageHeader";
 
 export const metadata: Metadata = { title: "Announcements" };
 
 export default async function AdminAnnouncementsPage({ searchParams }: { searchParams: { saved?: string } }) {
+    await requireAdmin();
     const announcements = await listAllAnnouncements();
-    const today = nowIso().slice(0, 10);
+    const today = manilaToday();
 
     return (
         <>

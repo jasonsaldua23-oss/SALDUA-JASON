@@ -12,7 +12,7 @@ import {
     aboutSchema, certificationSchema, educationSchema, experienceSchema, introSchema, optionalIdSchema, preferencesSchema,
     projectSchema, skillSchema,
 } from "@/lib/validation/profile";
-import { credentialOf, deleteCertification, saveCertification } from "@/models/certification.model";
+import { deleteCertification, findCertification, saveCertification } from "@/models/certification.model";
 import { removeEvidence } from "@/lib/evidence";
 import { resetEvidence } from "@/models/evidence.model";
 import { deleteEducation, saveEducation } from "@/models/education.model";
@@ -142,11 +142,17 @@ export const saveCertificationAction = async (_state: FormState, formData: FormD
     if (!id.success) return NOT_YOURS;
     if (!parsed.success) return { errors: fieldErrors(parsed.error), values: formValues(formData) };
 
-    const before = id.data === undefined ? undefined : await credentialOf(user.id, id.data);
+    const before = id.data === undefined ? undefined : await findCertification(user.id, id.data);
     const result = await saveCertification(user.id, parsed.data, id.data);
     if (result === "duplicate") return { errors: { name: ["You already listed this certificate or licence."] }, values: formValues(formData) };
     if (result === "not_found") return NOT_YOURS;
-    if (id.data !== undefined && before !== (await credentialOf(user.id, id.data))) await resetEvidence(id.data);
+    if (id.data !== undefined && before) {
+        const after = await findCertification(user.id, id.data);
+        const changed = !after || before.credentialId !== after.credentialId || before.issuer !== after.issuer
+            || before.issuedMonth !== after.issuedMonth || before.expiresMonth !== after.expiresMonth
+            || before.credentialRef !== after.credentialRef || before.url !== after.url;
+        if (changed) await resetEvidence(id.data);
+    }
     await setNoneYet(user.id, "certifications", false);
     refresh();
     return SAVED;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeCredential } from "@/lib/catalogue";
 import { CAREER_AREAS, EMPLOYMENT_TYPES, REGIONS, WORK_AREAS } from "@/lib/constants";
 import { MONTH_PATTERN, currentMonth } from "@/lib/months";
 
@@ -71,7 +72,8 @@ export const skillSchema = z.object({
 });
 
 export const certificationSchema = z.object({
-    name: required("the certificate or licence name", 150).min(2, "Enter the certificate or licence name."),
+    name: required("the certificate or licence name", 150).min(2, "Enter the certificate or licence name.")
+        .refine((v) => normalizeCredential(v).length >= 2, "Include letters or numbers in the certificate or licence name."),
     issuer: optionalText(150),
     issuedMonth: optionalMonth,
     expiresMonth: optionalMonth,
@@ -93,8 +95,8 @@ export const projectSchema = z.object({
 });
 
 export const preferencesSchema = z.object({
-    careerAreas: z.array(z.enum(CAREER_AREAS)).max(CAREER_AREAS.length),
-    regions: z.array(z.enum(REGIONS)).max(REGIONS.length),
+    careerAreas: z.array(z.enum(CAREER_AREAS)).transform((a) => Array.from(new Set(a))).pipe(z.array(z.enum(CAREER_AREAS)).max(CAREER_AREAS.length)),
+    regions: z.array(z.enum(REGIONS)).transform((a) => Array.from(new Set(a))).pipe(z.array(z.enum(REGIONS)).max(REGIONS.length)),
 });
 
 // an item id sent with a form: missing means "add a new one"

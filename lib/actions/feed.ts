@@ -10,6 +10,7 @@ import { commentSchema, postSchema, reportSchema } from "@/lib/validation/feed";
 import { notifyUser } from "@/lib/notify";
 import { homePathFor, isPastSignUp } from "@/lib/auth/home";
 import { firstUrl, refreshLinkPreview } from "@/lib/link-preview";
+import { one } from "@/lib/db";
 import {
     addComment, createPost, deleteComment, deletePost, findComment, findPostRow, getPost, getReaction, saveReport, setReaction,
     type ReportTarget,
@@ -81,7 +82,7 @@ export const deletePostAction = async (postId: number, _state: FormState): Promi
     const user = await signedIn();
     const row = await findPostRow(postId);
     if (!row) return GONE;
-    if (row.author_id !== user.id && user.role !== "admin") return { message: "You can only delete your own posts." };
+    if (row.author_id !== user.id && !(user.role === "admin" && user.status === "active")) return { message: "You can only delete your own posts." };
     await deleteUpload(await deletePost(postId));
     refresh();
     return { ok: true, message: "Post deleted." };
@@ -119,7 +120,7 @@ export const deleteCommentAction = async (commentId: number, _state: FormState):
     const user = await signedIn();
     const comment = await findComment(commentId);
     if (!comment) return { message: "This comment is no longer available." };
-    if (![comment.author_id, comment.post_author_id].includes(user.id) && user.role !== "admin") {
+    if (![comment.author_id, comment.post_author_id].includes(user.id) && !(user.role === "admin" && user.status === "active")) {
         return { message: "You can only remove your own comments or comments on your posts." };
     }
     await deleteComment(commentId);
@@ -127,9 +128,37 @@ export const deleteCommentAction = async (commentId: number, _state: FormState):
     return { ok: true, message: "Comment removed." };
 }
 
+const canReportTarget = async (reporterId: number, targetType: ReportTarget, targetId: number): Promise<boolean> => {
+    if (targetType === "post") {
+        return !!(await one("SELECT 1 FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $1 AND p.hidden_at IS NULL AND u.status = 'active'", [targetId]));
+    }
+    if (targetType === "comment") {
+        return !!(await one(`
+            SELECT 1 FROM comments c JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = c.author_id
+            WHERE c.id = $1 AND c.hidden_at IS NULL AND p.hidden_at IS NULL AND u.status = 'active'
+        `, [targetId]));
+    }
+    if (targetType === "job") {
+        return !!(await one("SELECT 1 FROM jobs WHERE id = $1 AND hidden_at IS NULL", [targetId]));
+    }
+    if (targetType === "user") {
+        if (targetId === reporterId) return false;
+        return !!(await one("SELECT 1 FROM users WHERE id = $1 AND status = 'active' AND role IN ('alumni', 'employer', 'admin')", [targetId]));
+    }
+    // Messages may only be reported by a member of that conversation
+    return !!(await one(`
+        SELECT 1 FROM messages m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
+        WHERE m.id = $1 AND cm.user_id = $2
+    `, [targetId, reporterId]));
+};
+
 export const reportAction = async (targetType: ReportTarget, targetId: number, _state: FormState, formData: FormData): Promise<FormState> => {
     const user = await signedIn();
-    if (!["post", "comment", "job", "user", "message"].includes(targetType) || !Number.isInteger(targetId)) return { message: "This cannot be reported." };
+    if (user.status !== "active") return { message: "Career services needs to verify your account before you can submit reports." };
+    if (!["post", "comment", "job", "user", "message"].includes(targetType) || !Number.isInteger(targetId) || targetId < 1 || targetId > 2_147_483_647) {
+        return { message: "This cannot be reported." };
+    }
+    if (!(await canReportTarget(user.id, targetType, targetId))) return { message: "This cannot be reported." };
     const parsed = reportSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { errors: fieldErrors(parsed.error), values: formValues(formData) };
 

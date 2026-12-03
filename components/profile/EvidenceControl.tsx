@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { BadgeCheck, Clock, FileText, Undo2 } from "lucide-react";
 import FormField, { describedByFor } from "@/components/forms/FormField";
 import SubmitButton from "@/components/forms/SubmitButton";
@@ -8,18 +9,31 @@ import { removeEvidenceAction, uploadEvidenceAction } from "@/lib/actions/eviden
 import type { EvidenceStatus } from "@/models/evidence.model";
 import EditDialog from "./EditDialog";
 
+const MAX_PROOF_BYTES = 4 * 1024 * 1024;
+
 const UploadForm = ({ certificationId, close }: { certificationId: number, close: () => void }) => {
     const [state, formAction] = useSaveForm(uploadEvidenceAction.bind(null, certificationId), close);
+    const [sizeError, setSizeError] = useState<string>();
     const id = `proof-${certificationId}`;
     const hint = "JPG, PNG, WebP or PDF, up to 4 MB. Only you and career services can open it; employers only see that it was checked.";
+    const errors = sizeError ? [sizeError] : state.errors?.proof;
+    const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        if (file && file.size > MAX_PROOF_BYTES) {
+            setSizeError("Use a file of 4 MB or less.");
+            event.target.value = "";
+            return;
+        }
+        setSizeError(undefined);
+    };
     return (
         <form action={formAction} className="space-y-4" noValidate>
-            <FormField id={id} label="Photo or PDF of the certificate or licence" errors={state.errors?.proof} hint={hint}>
-                <input id={id} name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+            <FormField id={id} label="Photo or PDF of the certificate or licence" errors={errors} hint={hint}>
+                <input id={id} name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={onFileChange}
                     className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-secondary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary hover:file:bg-accent"
-                    aria-invalid={state.errors?.proof?.length ? true : undefined} aria-describedby={describedByFor(id, state.errors?.proof, hint)} />
+                    aria-invalid={errors?.length ? true : undefined} aria-describedby={describedByFor(id, errors, hint)} />
             </FormField>
-            <SubmitButton pendingText="Sending…">Send for checking</SubmitButton>
+            <SubmitButton pendingText="Sending…" disabled={!!sizeError}>Send for checking</SubmitButton>
         </form>
     );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import NotFoundCard from "@/components/layout/NotFoundCard";
 import { Award, Building2, CalendarClock, Clock, MapPin, Route, Sparkles, Wallet } from "lucide-react";
 import UserAvatar from "@/components/UserAvatar";
@@ -15,31 +16,40 @@ import SaveJobButton from "@/components/jobs/SaveJobButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { setJobStatusAction } from "@/lib/actions/jobs";
-import { APPLICATION_STATUSES, SKILL_LEVELS } from "@/lib/constants";
+import { APPLICATION_STATUSES, SKILL_LEVELS, isCommunityRole } from "@/lib/constants";
 import { fileUrl } from "@/lib/files";
+import { parsePositiveInt } from "@/lib/forms";
 import { matchFor } from "@/lib/jobs";
+import { getCurrentUser } from "@/lib/auth/session";
 import { timeAgo } from "@/lib/relative-time";
 import { getViewerOrGuest } from "@/lib/viewer";
 import { JOB_TYPES, WORK_MODES, countApplicants, findApplication, getJob, isJobOpen, listSavedJobIds } from "@/models/job.model";
 
 export const generateMetadata = async ({ params }: { params: { id: string } }): Promise<Metadata> => {
-    const job = await getJob(Number(params.id) || 0);
+    const viewer = await getCurrentUser();
+    if (viewer && !isCommunityRole(viewer.role)) return { title: "Job" };
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
     return { title: job && !job.hiddenAt ? `${job.title} · ${job.orgName}` : "Job" };
 }
 
 export default async function JobPage({ params }: { params: { id: string } }) {
     // guests (null) see open jobs as a preview; applying, saving and reporting ask them to sign in
-    const [viewer, job] = await Promise.all([getViewerOrGuest(), getJob(Number(params.id) || 0)]);
+    const viewer = await getViewerOrGuest();
+    if (viewer && !isCommunityRole(viewer.role)) notFound();
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
     if (!job) return <NotFoundCard />;
 
     const guest = viewer === null;
     const viewerId = viewer?.id ?? 0;
     const isPoster = job.posterId === viewerId;
+    const isActiveAdmin = viewer?.role === "admin" && viewer.status === "active";
     const application = viewer ? await findApplication(job.id, viewer.id) : undefined;
     const applied = !!application && !application.withdrawnAt;
     // hidden jobs only for the poster and career services; closed ones also for people who applied
-    if (job.hiddenAt && !isPoster && viewer?.role !== "admin") return <NotFoundCard />;
-    if (!isJobOpen(job) && !isPoster && viewer?.role !== "admin" && !application) return <NotFoundCard />;
+    if (job.hiddenAt && !isPoster && !isActiveAdmin) return <NotFoundCard />;
+    if (!isJobOpen(job) && !isPoster && !isActiveAdmin && !application) return <NotFoundCard />;
 
     const open = isJobOpen(job);
     const isAlumni = viewer?.role === "alumni";

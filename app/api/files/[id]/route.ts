@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { isPastSignUp } from "@/lib/auth/home";
 import { getCurrentUser } from "@/lib/auth/session";
+import { isCommunityRole } from "@/lib/constants";
 import { readUpload } from "@/lib/files";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const GET = async (_request: NextRequest, { params }: { params: { id: string } }) => {
     const user = await getCurrentUser();
     if (!user || !isPastSignUp(user)) return new Response("Sign in to see this image.", { status: 401 });
-    if (user.role === "reviewer") return new Response("Forbidden", { status: 403 });
+    if (!isCommunityRole(user.role)) return new Response("Forbidden", { status: 403 });
 
     const upload = await readUpload(params.id);
     if (!upload) return new Response("Not found", { status: 404 });

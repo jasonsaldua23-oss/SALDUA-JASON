@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { fieldErrors, formValues, type FormState } from "@/lib/forms";
 import { employerDetailsSchema, parseGraduateSignUp, signUpValues } from "@/lib/validation/auth";
@@ -35,5 +36,8 @@ export const submitDetailsAction = async (_state: FormState, formData: FormData)
 
 export const dismissWelcomeAction = async () => {
     const user = await getCurrentUser();
-    if (user) await markWelcomed(user.id);
+    if (user) {
+        await markWelcomed(user.id);
+        revalidatePath("/", "layout");
+    }
 }

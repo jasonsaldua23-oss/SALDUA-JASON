@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { APPLICATION_STATUSES } from "@/lib/constants";
 import { fileUrl } from "@/lib/files";
+import { parsePositiveInt } from "@/lib/forms";
 import { timeAgo } from "@/lib/relative-time";
 import { getViewer } from "@/lib/viewer";
 import { getJob, listApplicationsForJob } from "@/models/job.model";
@@ -20,8 +21,11 @@ import { getProfileBasics } from "@/models/profile.model";
 export const metadata: Metadata = { title: "Applicants" };
 
 export default async function ApplicantsPage({ params, searchParams }: { params: { id: string }, searchParams: { status?: string } }) {
-    const [viewer, job] = await Promise.all([getViewer(), getJob(Number(params.id) || 0)]);
-    if (!job || (job.posterId !== viewer.id && viewer.role !== "admin")) return <NotFoundCard />;
+    const viewer = await getViewer();
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
+    const isActiveAdmin = viewer.role === "admin" && viewer.status === "active";
+    if (!job || (job.posterId !== viewer.id && !isActiveAdmin)) return <NotFoundCard />;
 
     const all = await listApplicationsForJob(job.id);
     const status = searchParams.status && searchParams.status in APPLICATION_STATUSES ? searchParams.status : undefined;

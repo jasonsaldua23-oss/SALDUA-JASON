@@ -14,7 +14,7 @@ import { consumeEmailToken, issueEmailToken, lastEmailTokenAt } from "@/models/e
 import { lockedUntil, recordLoginAttempt } from "@/models/loginAttempt.model";
 import { cancelSignInChallenges, forgetTrustedDevices } from "./two-factor";
 import { recordAudit } from "@/lib/audit";
-import { tx } from "@/lib/db";
+import { isUniqueViolation, tx } from "@/lib/db";
 import { hasJob } from "@/lib/personal";
 import type { GraduateSignUp } from "@/lib/validation/auth";
 import {
@@ -35,7 +35,13 @@ export const createAccount = async (input: {
 
 export const registerUser = async (input: { role: "alumni" | "employer", firstName: string, lastName: string, email: string, password: string }) => {
     if (await findUserRowByEmail(input.email)) return { ok: false as const, error: "email_taken" as const };
-    const userId = await createAccount({ ...input, welcome: true });
+    let userId: number;
+    try {
+        userId = await createAccount({ ...input, welcome: true });
+    } catch (error) {
+        if (isUniqueViolation(error, "users_email_key")) return { ok: false as const, error: "email_taken" as const };
+        throw error;
+    }
     const user = (await findUserById(userId))!;
     await sendVerificationEmail(user);
     return { ok: true as const, user };
@@ -49,6 +55,7 @@ export const sendVerificationEmail = async (user: IUser) => {
     await sendMail({
         to: user.email,
         subject: "Confirm your email for Skillbridge",
+        sensitive: true,
         text: [
             `Hi ${user.firstName},`,
             "",
@@ -61,12 +68,12 @@ export const sendVerificationEmail = async (user: IUser) => {
     return { ok: true as const };
 }
 
-export const verifyEmailWithToken = async (token: string) => {
+export const verifyEmailWithToken = async (token: string) => tx(async () => {
     const userId = await consumeEmailToken(token, "verify_email");
     if (!userId) return undefined;
     await markEmailVerified(userId);
     return findUserById(userId);
-}
+});
 
 // ---------- staff accounts (faculty and research reviewers) ----------
 
@@ -74,7 +81,13 @@ export const STAFF_LINK_HOURS = 72;
 
 export const createStaffAccount = async (input: { role: StaffRole, firstName: string, lastName: string, email: string }) => {
     if (await findUserRowByEmail(input.email)) return { ok: false as const, error: "email_taken" as const };
-    const userId = await createAccount({ ...input, password: randomToken(), status: "active", emailVerified: false });
+    let userId: number;
+    try {
+        userId = await createAccount({ ...input, password: randomToken(), status: "active", emailVerified: false });
+    } catch (error) {
+        if (isUniqueViolation(error, "users_email_key")) return { ok: false as const, error: "email_taken" as const };
+        throw error;
+    }
     await sendStaffPasswordLink((await findUserById(userId))!);
     return { ok: true as const, userId };
 }
@@ -91,6 +104,7 @@ export const sendStaffPasswordLink = async (user: IUser) => {
     await sendMail({
         to: user.email,
         subject: `Your Skillbridge ${ROLE_LABELS[user.role].toLowerCase()} account`,
+        sensitive: true,
         text: [
             `Hi ${user.firstName},`,
             "",
@@ -150,6 +164,7 @@ export const requestPasswordReset = async (email: string) => {
     await sendMail({
         to: row.email,
         subject: "Reset your Skillbridge password",
+        sensitive: true,
         text: [
             `Hi ${row.first_name},`,
             "",
@@ -162,17 +177,23 @@ export const requestPasswordReset = async (email: string) => {
 }
 
 export const resetPasswordWithToken = async (token: string, newPassword: string, ip: string | null = null) => {
-    const userId = await consumeEmailToken(token, "reset_password");
-    if (!userId) return false;
-    const row = (await findUserRowById(userId))!;
+    const passwordHash = await hashPassword(newPassword);
+    const row = await tx(async () => {
+        const userId = await consumeEmailToken(token, "reset_password");
+        if (!userId) return undefined;
+        const found = await findUserRowById(userId);
+        if (!found || found.status === "suspended") return undefined;
 
-    await updatePasswordHash(userId, await hashPassword(newPassword));
-    await deleteUserSessions(userId);
-    await forgetTrustedDevices(userId);
-    await cancelSignInChallenges(userId);
-    await recordLoginAttempt(row.email, null, true);
-    await markEmailVerified(userId);
-    await recordAudit({ action: "password_reset", actor: toUser(row), ip });
+        await updatePasswordHash(userId, passwordHash);
+        await deleteUserSessions(userId);
+        await forgetTrustedDevices(userId);
+        await cancelSignInChallenges(userId);
+        await recordLoginAttempt(found.email, null, true);
+        await markEmailVerified(userId);
+        await recordAudit({ action: "password_reset", actor: toUser(found), ip });
+        return found;
+    });
+    if (!row) return false;
     await sendPasswordChangedNotice(row);
     return true;
 }
@@ -194,10 +215,15 @@ export const changePassword = async (
         return { ok: false, reason: "wrong_password" };
     }
 
-    await recordLoginAttempt(row.email, ip, true);
-    await updatePasswordHash(userId, await hashPassword(newPassword));
-    await deleteUserSessions(userId, keepSessionHash);
-    await forgetTrustedDevices(userId, keepDeviceToken);
+    const passwordHash = await hashPassword(newPassword);
+    await tx(async () => {
+        await recordLoginAttempt(row.email, ip, true);
+        await updatePasswordHash(userId, passwordHash);
+        await deleteUserSessions(userId, keepSessionHash);
+        await forgetTrustedDevices(userId, keepDeviceToken);
+        // Fix: codes issued using the old password must not finish a new sign-in.
+        await cancelSignInChallenges(userId);
+    });
     await sendPasswordChangedNotice(row);
     return { ok: true };
 }
@@ -233,8 +259,10 @@ export const submitAlumniDetails = async (user: IUser, { personal, education, wo
 }
 
 export const submitEmployerDetails = async (user: IUser, details: IEmployerDetails, { notifyAdmins = true } = {}) => {
-    await saveEmployerDetails(user.id, details);
-    await markSubmitted(user.id);
+    await tx(async () => {
+        await saveEmployerDetails(user.id, details);
+        await markSubmitted(user.id);
+    });
     if (notifyAdmins) await notifyAdminsOfRequest(user);
 }
 

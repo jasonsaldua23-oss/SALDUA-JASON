@@ -72,7 +72,7 @@ export const scoreMatch = (profile: CandidateProfile, job: JobRequirements, weig
     const parts: RawPart[] = [];
 
     // skills
-    {
+    if (job.skills.length > 0) {
         const items: RawPart["items"] = [];
         let got = 0, up = 0, max = 0;
         for (const req of job.skills) {

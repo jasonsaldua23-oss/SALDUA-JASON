@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import FormField, { inputClass } from "@/components/forms/FormField";
 import { cn } from "@/lib/utils";
 import FormMessage from "@/components/forms/FormMessage";
@@ -47,26 +47,35 @@ export type ResourceFormInitial = { kind: string, targetId: string, title: strin
 
 export const ResourceForm = ({ id, initial, skills, credentials }: { id: number | null, initial: ResourceFormInitial, skills: Option[], credentials: Option[] }) => {
     const form = useRef<HTMLFormElement>(null);
-    const [state, formAction] = useSaveForm(saveResourceAction.bind(null, id), () => { if (!id) form.current?.reset(); });
+    const [kind, setKind] = useState(initial.kind);
+    const [targetId, setTargetId] = useState(initial.targetId);
+    const [state, formAction] = useSaveForm(saveResourceAction.bind(null, id), () => {
+        if (!id) {
+            form.current?.reset();
+            setKind(initial.kind);
+            setTargetId(initial.targetId);
+        }
+    });
     const e = state.errors ?? {};
     const v = (key: Exclude<keyof ResourceFormInitial, "reviewed">) => state.values?.[key] ?? initial[key];
     const prefix = id ? `resource-${id}` : "resource-new";
+    const options = kind === "skill" ? skills : kind === "credential" ? credentials : [];
     return (
         <form ref={form} action={formAction} className="space-y-3" noValidate>
             {!state.ok && <FormMessage message={state.message} />}
             <div className="grid gap-3 sm:grid-cols-2">
                 <FormField id={`${prefix}-kind`} label="Helps with" errors={e.kind}>
-                    <select id={`${prefix}-kind`} name="kind" defaultValue={v("kind")} className={inputClass}>
+                    <select id={`${prefix}-kind`} name="kind" value={kind} onChange={(event) => { setKind(event.target.value); setTargetId(""); }} className={inputClass}>
                         <option value="skill">A skill</option>
                         <option value="credential">A certificate or licence</option>
                         <option value="experience">Experience</option>
                     </select>
                 </FormField>
                 <FormField id={`${prefix}-target`} label="Which skill or credential" errors={e.targetId} hint="Leave as is for experience.">
-                    <select id={`${prefix}-target`} name="targetId" defaultValue={v("targetId")} className={inputClass}>
-                        <option value="">Choose…</option>
-                        <optgroup label="Skills">{skills.map((s) => <option key={`s${s.id}`} value={s.id}>{s.name}</option>)}</optgroup>
-                        <optgroup label="Certificates and licences">{credentials.map((c) => <option key={`c${c.id}`} value={c.id}>{c.name}</option>)}</optgroup>
+                    <select id={`${prefix}-target`} name="targetId" value={kind === "experience" ? "" : targetId} onChange={(event) => setTargetId(event.target.value)}
+                        disabled={kind === "experience"} className={inputClass}>
+                        <option value="">{kind === "experience" ? "Not needed for experience" : "Choose…"}</option>
+                        {options.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
                 </FormField>
                 <FormField id={`${prefix}-title`} name="title" label="Title" defaultValue={v("title")} errors={e.title} maxLength={150} />

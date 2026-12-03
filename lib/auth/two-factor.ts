@@ -13,6 +13,7 @@ const codeHash = (challengeId: string, code: string) => sha256(`${challengeId}:$
 const sendCode = (user: { email: string, firstName: string }, code: string) => sendMail({
     to: user.email,
     subject: "Your Skillbridge sign-in code",
+    sensitive: true,
     text: [
         `Hi ${user.firstName},`,
         "",
@@ -25,8 +26,8 @@ const sendCode = (user: { email: string, firstName: string }, code: string) => s
 
 interface ChallengeRow { id: string, user_id: number, code_hash: string, next_path: string, attempts: number, sent_at: string, expires_at: string }
 
-const findRow = (token: string | undefined) =>
-    token ? one<ChallengeRow>("SELECT * FROM sign_in_challenges WHERE id = $1", [sha256(token)]) : Promise.resolve(undefined);
+const findRow = (token: string | undefined, lock = false) =>
+    token ? one<ChallengeRow>(`SELECT * FROM sign_in_challenges WHERE id = $1${lock ? " FOR UPDATE" : ""}`, [sha256(token)]) : Promise.resolve(undefined);
 
 const usable = (row: ChallengeRow) => row.expires_at > nowIso() && row.attempts < SIGN_IN_CODE_ATTEMPTS;
 
@@ -37,10 +38,16 @@ export const startSignInChallenge = async (user: { id: number, email: string, fi
     const id = sha256(token);
     const code = newCode();
     await tx(async () => {
+        // Carry over failed attempts from any still-live challenge so re-submitting the password cannot reset the 5-try cap.
+        const existing = await one<{ attempts: number, expires_at: string }>(
+            "SELECT attempts, expires_at FROM sign_in_challenges WHERE user_id = $1 FOR UPDATE",
+            [user.id],
+        );
+        const carriedAttempts = existing && existing.expires_at > nowIso() ? existing.attempts : 0;
         await run("DELETE FROM sign_in_challenges WHERE user_id = $1", [user.id]);
         await run(
-            "INSERT INTO sign_in_challenges (id, user_id, code_hash, next_path, sent_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
-            [id, user.id, codeHash(id, code), nextPath, nowIso(), minutesFromNow(SIGN_IN_CODE_MINUTES)],
+            "INSERT INTO sign_in_challenges (id, user_id, code_hash, next_path, attempts, sent_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            [id, user.id, codeHash(id, code), nextPath, carriedAttempts, nowIso(), minutesFromNow(SIGN_IN_CODE_MINUTES)],
         );
     });
     await sendCode(user, code);
@@ -59,8 +66,9 @@ export type CodeCheck =
     | { ok: false, reason: "wrong", userId: number, attemptsLeft: number }
     | { ok: false, reason: "blocked", userId: number };
 
-export const checkSignInCode = async (token: string | undefined, code: string): Promise<CodeCheck> => {
-    const row = await findRow(token);
+export const checkSignInCode = (token: string | undefined, code: string): Promise<CodeCheck> => tx(async () => {
+    // Fix: serialize checks so each failure counts and a successful code is consumed only once.
+    const row = await findRow(token, true);
     if (!row) return { ok: false, reason: "expired" };
     if (!usable(row)) {
         await deleteChallenge(row.id);
@@ -77,23 +85,28 @@ export const checkSignInCode = async (token: string | undefined, code: string): 
     }
     await run("UPDATE sign_in_challenges SET attempts = $1 WHERE id = $2", [attempts, row.id]);
     return { ok: false, reason: "wrong", userId: row.user_id, attemptsLeft: SIGN_IN_CODE_ATTEMPTS - attempts };
-}
+});
 
 export const resendSignInCode = async (token: string | undefined) => {
-    const row = await findRow(token);
-    if (!row || !usable(row)) return { ok: false as const, reason: "expired" as const };
-    const waited = (Date.now() - new Date(row.sent_at).getTime()) / 1000;
-    if (waited < RESEND_COOLDOWN_SECONDS) return { ok: false as const, reason: "wait" as const, retryInSeconds: Math.ceil(RESEND_COOLDOWN_SECONDS - waited) };
+    const prepared = await tx(async () => {
+        const row = await findRow(token, true);
+        if (!row || !usable(row)) return { ok: false as const, reason: "expired" as const };
+        const waited = (Date.now() - new Date(row.sent_at).getTime()) / 1000;
+        if (waited < RESEND_COOLDOWN_SECONDS) return { ok: false as const, reason: "wait" as const, retryInSeconds: Math.ceil(RESEND_COOLDOWN_SECONDS - waited) };
 
-    const user = await findUserById(row.user_id);
-    if (!user) return { ok: false as const, reason: "expired" as const };
-    const code = newCode();
-    await run(
-        "UPDATE sign_in_challenges SET code_hash = $1, sent_at = $2, expires_at = $3 WHERE id = $4",
-        [codeHash(row.id, code), nowIso(), minutesFromNow(SIGN_IN_CODE_MINUTES), row.id],
-    );
-    await sendCode(user, code);
-    return { ok: true as const, userId: user.id };
+        const user = await findUserById(row.user_id);
+        if (!user) return { ok: false as const, reason: "expired" as const };
+        const code = newCode();
+        const updated = await run(
+            "UPDATE sign_in_challenges SET code_hash = $1, sent_at = $2, expires_at = $3 WHERE id = $4",
+            [codeHash(row.id, code), nowIso(), minutesFromNow(SIGN_IN_CODE_MINUTES), row.id],
+        );
+        if (updated.changes === 0) return { ok: false as const, reason: "expired" as const };
+        return { ok: true as const, user, code };
+    });
+    if (!prepared.ok) return prepared;
+    await sendCode(prepared.user, prepared.code);
+    return { ok: true as const, userId: prepared.user.id };
 }
 
 // ---------- trusted devices ----------

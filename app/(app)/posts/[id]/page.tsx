@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import NotFoundCard from "@/components/layout/NotFoundCard";
 import { ArrowLeft } from "lucide-react";
 import PostCard from "@/components/feed/PostCard";
+import { isCommunityRole } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
 import { getViewerOrGuest } from "@/lib/viewer";
 import { getPost } from "@/models/post.model";
 
@@ -11,8 +14,9 @@ export const metadata: Metadata = { title: "Post" };
 // one post with its comments open (shared links and notifications lead here)
 export default async function PostPage({ params }: { params: { id: string } }) {
     const viewer = await getViewerOrGuest();
-    const id = Number(params.id);
-    const post = Number.isInteger(id) && id > 0 ? await getPost(id, viewer?.id ?? 0) : undefined;
+    if (viewer && !isCommunityRole(viewer.role)) notFound();
+    const id = parsePositiveInt(params.id);
+    const post = id ? await getPost(id, viewer?.id ?? 0) : undefined;
     if (!post) return <NotFoundCard />;
 
     return (

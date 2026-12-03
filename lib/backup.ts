@@ -4,6 +4,7 @@
 // The encryption key (DATA_ENCRYPTION_KEY or data/encryption.key) is deliberately NOT copied.
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { all, migrate, pluck, run, tx } from "@/lib/db";
 
 export type Manifest = {
@@ -60,9 +61,12 @@ const snapshotTables = async () => {
 }
 
 export const backup = async ({ uploadsDir, backupsDir }: { dbPath?: string, uploadsDir: string, backupsDir: string }) => {
-    const folder = path.join(backupsDir, stamp());
+    // Fix: simultaneous backups must never overwrite one another's snapshots.
+    const folder = path.join(backupsDir, `${stamp()}-${randomUUID()}`);
     fs.mkdirSync(folder, { recursive: true });
     const { data, rows, migrations } = await tx(async () => {
+        // Fix: all tables must reflect the same snapshot even while members are writing data.
+        await run("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
         const snap = await snapshotTables();
         const migs = await pluck<string>("SELECT version FROM schema_migrations ORDER BY version");
         return { ...snap, migrations: migs };
@@ -86,9 +90,16 @@ const moveIfExists = (from: string, to: string) => {
     fs.renameSync(from, to);
 }
 
+const tableColumns = async (table: string) => new Set(await pluck<string>(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1",
+    [table],
+));
+
 const insertRows = async (table: string, rows: Record<string, unknown>[], deferSelfFk?: { col: string, pk: string }) => {
     if (rows.length === 0) return;
-    const cols = Object.keys(rows[0]);
+    const validCols = await tableColumns(table);
+    const cols = Object.keys(rows[0]).filter((c) => validCols.has(c));
+    if (cols.length === 0) return;
     const colList = cols.map((c) => `"${c}"`).join(", ");
     const placeholders = cols.map((_, i) => `$${i + 1}`).join(", ");
     const sql = `INSERT INTO "${table}" (${colList}) VALUES (${placeholders})`;
@@ -123,12 +134,8 @@ export const restore = async ({ folder, uploadsDir, backupsDir }: { folder: stri
         throw new Error(`This backup's database is damaged: ${error instanceof Error ? error.message : String(error)}`);
     }
 
-    // Save current state aside before restoring (never delete)
-    const aside = path.join(backupsDir, `before-restore-${stamp()}`);
-    fs.mkdirSync(aside, { recursive: true });
-    const currentSnap = await snapshotTables();
-    fs.writeFileSync(path.join(aside, "snapshot.json"), JSON.stringify(currentSnap.data));
-    moveIfExists(uploadsDir, path.join(aside, "uploads"));
+    // Fix: the recovery copy needs a manifest too, so the normal restore command can read it.
+    const { folder: aside } = await backup({ uploadsDir, backupsDir });
 
     const applied = await migrate();
     await tx(async () => {
@@ -137,9 +144,10 @@ export const restore = async ({ folder, uploadsDir, backupsDir }: { folder: stri
             await run(`TRUNCATE TABLE ${existingTables.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`);
         }
 
+        const existingSet = new Set(existingTables);
         const ordered = [
-            ...RESTORE_ORDER.filter((t) => t in snapshot),
-            ...Object.keys(snapshot).filter((t) => t !== "schema_migrations" && !RESTORE_ORDER.includes(t)),
+            ...RESTORE_ORDER.filter((t) => existingSet.has(t) && t in snapshot),
+            ...Object.keys(snapshot).filter((t) => existingSet.has(t) && !RESTORE_ORDER.includes(t)),
         ];
         for (const table of ordered) {
             const selfFk = table === "users" ? { col: "verified_by", pk: "id" }
@@ -173,6 +181,8 @@ export const restore = async ({ folder, uploadsDir, backupsDir }: { folder: stri
         `);
     });
 
+    // Fix: leave live uploads in place until database validation and restoration have succeeded.
+    moveIfExists(uploadsDir, path.join(aside, "live-uploads"));
     copyTree(path.join(folder, "uploads"), uploadsDir);
     const rows = (await snapshotTables()).rows;
     return { aside, applied, rows, manifest };

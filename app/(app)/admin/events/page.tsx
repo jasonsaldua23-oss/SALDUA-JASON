@@ -7,6 +7,7 @@ import ActionButton from "@/components/forms/ActionButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { deleteEventAction } from "@/lib/actions/campus";
+import { requireAdmin } from "@/lib/auth/guards";
 import { nowIso } from "@/lib/time";
 import { AUDIENCES, listAllEvents, rsvpCounts } from "@/models/campus.model";
 import PageHeader from "@/components/layout/PageHeader";
@@ -14,6 +15,7 @@ import PageHeader from "@/components/layout/PageHeader";
 export const metadata: Metadata = { title: "Events" };
 
 export default async function AdminEventsPage({ searchParams }: { searchParams: { saved?: string } }) {
+    await requireAdmin();
     const events = await listAllEvents();
     const now = nowIso();
     const counts = await rsvpCounts(events.map((event) => event.id));

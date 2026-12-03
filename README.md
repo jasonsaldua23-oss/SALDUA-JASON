@@ -6,7 +6,7 @@ Skillbridge has its own look, not a copy of any existing network: white and gree
 
 Skillbridge is for **graduates only**: accounts are alumni, employers and career services (admins). There are no student accounts.
 
-**Status: all 12 build phases (0–11) are done.** Everything runs locally; see [docs/features-status.md](docs/features-status.md) for what is finished and what is left for later.
+**Status:** see [the feature inventory](docs/features-status.md) for implemented functionality and [the audit report](docs/system-audit-2026-12-03.md) for verified behavior and remaining production blockers.
 
 | Guide | For |
 |---|---|
@@ -36,13 +36,13 @@ Everyone can post in the community feed, message (within the rules), get notific
 - Node.js 22.12 or newer (tested on Node 24)
 - Google Chrome (used by the browser tests)
 
-Everything else runs locally. No database server or external account is needed.
+A PostgreSQL database is required. Copy `.env.example` to `.env.local` and configure `DATABASE_URL` before running the app or scripts. Supabase's session pooler is supported. Keep the encryption key and uploaded files on persistent storage.
 
 ## Run locally
 
 ```bash
 npm install
-npm run seed      # creates data/skillbridge.db with the catalogue and the demo community
+npm run seed      # migrates PostgreSQL and adds the catalogue and demo community; use a development database
 npm run dev       # http://localhost:3000
 ```
 
@@ -115,13 +115,14 @@ Until `SMTP_HOST` is set, Skillbridge keeps every email (confirmation links, pas
 
 ## Settings
 
-Settings live in `.env.local` (copy `.env.example`). Every setting has a working default for local use:
+Settings live in `.env.local` (copy `.env.example`). `DATABASE_URL` is required:
 
 | Setting | Purpose |
 |---|---|
 | `APP_URL` | Address used in links inside emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Real email delivery. Leave `SMTP_HOST` empty to keep emails in the local inbox at `/dev/mailbox` |
-| `DATABASE_PATH` | Database file (default `data/skillbridge.db`) |
+| `DATABASE_URL`, `PG_SCHEMA` | PostgreSQL connection string and schema (default `public`) |
+| `DATA_ENCRYPTION_KEY` | 64 hex characters; retain separately from backups. Local fallback: `data/encryption.key` |
 | `UPLOAD_DIR` | Where photos are stored (default `uploads/` next to the database) |
 
 ## Security
@@ -139,17 +140,17 @@ Settings live in `.env.local` (copy `.env.example`). Every setting has a working
 |---|---|
 | `npm run dev` | Development server |
 | `npm run build` / `npm start` | Production build and server |
-| `npm run db:migrate` | Apply new files in `db/migrations` |
-| `npm run db:reset` | Start with an empty database. The old one is moved to `data/backups/`, not deleted |
+| `npm run db:migrate` | Apply new files in `db/pg-migrations` |
+| `npm run db:reset` | Back up the current schema and uploads, then reset the schema. Aborts if the backup fails |
 | `npm run seed` | Load the demo community (safe to run twice: each part runs only while its tables are empty) |
 | `npm run create-admin` | Create an administrator account |
 | `npm run typecheck`, `npm run lint` | Static checks |
-| `npm test` | Unit tests (Vitest, in-memory database) |
+| `npm test` | Unit/integration tests (Vitest, isolated PostgreSQL schemas) |
 | `npm run e2e` | Browser tests (Playwright, desktop and phone sizes, against a production build and a fresh database). Includes a check of every main page for sideways scrolling and accessibility problems (axe, WCAG 2.1 AA) |
 
 ## Database
 
-SQLite, in one local file. The schema is plain SQL in `db/migrations/NNN_name.sql`; each file is applied once, in order, inside a transaction, and recorded in `schema_migrations`. See [docs/database-schema.md](docs/database-schema.md). Browse the data with any SQLite tool, for example [DB Browser for SQLite](https://sqlitebrowser.org/).
+PostgreSQL. Active migrations are in `db/pg-migrations/`; each is applied once inside a transaction and recorded in `schema_migrations`. `db/migrations/` contains the historical SQLite schema. Access goes through the Next.js server; the server connection must own the tables or have appropriate server privileges. Migration `002_server_only_access.sql` enables RLS and removes direct browser-role access. Backups contain `snapshot.json`, a manifest, and uploads; retain the encryption key separately. Stop the app while restoring or taking a backup that must include a consistent set of uploaded files.
 
 ## Project layout
 
@@ -160,7 +161,7 @@ app/              pages (Next.js App Router)
   (auth)/         sign in, join, verify email, reset password
   api/            live updates (stream), member files, tracer CSV
 components/       UI (components/ui holds the shadcn/ui building blocks)
-db/migrations/    database schema
+db/pg-migrations/ active PostgreSQL schema
 docs/             user guides, schema, feature status
 lib/              database, matching, planner, tracer, account rules (lib/auth),
                   form actions (lib/actions), validation, email, live updates
@@ -173,7 +174,7 @@ legacy/           the original clone's code, kept for reference only (not built 
 
 ## Tech stack
 
-Next.js 14 and TypeScript · Tailwind CSS and shadcn/ui · SQLite (better-sqlite3) · zod · bcryptjs · Nodemailer · Server-Sent Events · Vitest, Playwright and axe-core
+Next.js 14 and TypeScript · Tailwind CSS and shadcn/ui · PostgreSQL (node-postgres) · zod · bcryptjs · Nodemailer · Server-Sent Events · Vitest, Playwright and axe-core
 
 ## Credits
 

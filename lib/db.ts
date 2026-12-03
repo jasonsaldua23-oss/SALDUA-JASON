@@ -15,8 +15,10 @@ const MIGRATION_FILE = /^\d{3}_[a-z0-9_]+\.sql$/;
 const VALID_SCHEMA = /^[a-z_][a-z0-9_]*$/i;
 
 // Load .env.local automatically for CLI scripts / tests when Next.js hasn't loaded it
+let envLoaded = false;
 const loadLocalEnv = () => {
-    if (process.env.DATABASE_URL) return;
+    if (envLoaded) return;
+    envLoaded = true;
     const envPath = path.join(process.cwd(), ".env.local");
     if (!fs.existsSync(envPath)) return;
     for (const raw of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
@@ -45,8 +47,25 @@ export const databaseUrl = () => {
     return url;
 };
 
-const sslOption = (url: string) => {
+let warnedInsecureTls = false;
+
+const loadPgCaCert = (): string | undefined => {
+    const inline = process.env.PG_CA_CERT?.trim();
+    if (inline) return inline.replace(/\\n/g, "\n");
+    const file = process.env.PG_CA_CERT_FILE?.trim();
+    if (file) return fs.readFileSync(path.resolve(file), "utf8");
+    return undefined;
+};
+
+export const resolveSslOption = (url: string): false | { rejectUnauthorized: boolean, ca?: string } => {
     if (process.env.PG_SSL === "false" || /localhost|127\.0\.0\.1/.test(url)) return false;
+    const ca = loadPgCaCert();
+    if (ca) return { rejectUnauthorized: true, ca };
+    if (process.env.PG_SSL_REJECT_UNAUTHORIZED === "true") return { rejectUnauthorized: true };
+    if (process.env.NODE_ENV === "production" && process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false" && !warnedInsecureTls) {
+        warnedInsecureTls = true;
+        console.warn("PostgreSQL TLS certificate verification is disabled because PG_CA_CERT / PG_CA_CERT_FILE is not set. Configure your database root CA certificate in production.");
+    }
     return { rejectUnauthorized: false };
 };
 
@@ -69,10 +88,14 @@ const getState = (): DbState => {
     const max = Math.max(1, Number(process.env.PG_POOL_MAX) || 5);
     const pool = new Pool({
         connectionString: url,
-        ssl: sslOption(url),
+        ssl: resolveSslOption(url),
         max,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 15_000,
+    });
+    // Prevent idle PostgreSQL client errors (e.g. Supabase pooler disconnects) from crashing the Node process.
+    pool.on("error", (error) => {
+        console.error("PostgreSQL pool idle client error:", error);
     });
     globalForDb.pgState = { pool, key };
     return globalForDb.pgState;
@@ -202,9 +225,23 @@ export const exec = async (sql: string): Promise<void> => {
     await query(sql);
 };
 
+let savepointSeq = 0;
+
 export const tx = async <T>(fn: () => Promise<T>): Promise<T> => {
-    // Nested tx() reuses the enclosing transaction client
-    if (txStorage.getStore()) return fn();
+    // Nested tx() uses a PostgreSQL SAVEPOINT so a caught error inside it does not abort the outer transaction (25P02).
+    const active = txStorage.getStore();
+    if (active) {
+        const sp = `sp_${++savepointSeq}`;
+        await active.query(`SAVEPOINT ${sp}`);
+        try {
+            const result = await fn();
+            await active.query(`RELEASE SAVEPOINT ${sp}`);
+            return result;
+        } catch (error) {
+            await active.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+            throw error;
+        }
+    }
     await ensureReady();
     const schema = currentSchema();
     const client = (await getState().pool.connect()) as TaggedClient;

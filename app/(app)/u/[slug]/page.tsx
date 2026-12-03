@@ -35,10 +35,12 @@ import { evidenceByCertification } from "@/models/evidence.model";
 // Members see verified profiles; owners and admins also see profiles still waiting for verification.
 // Staff accounts (faculty, research reviewers) have no profile.
 const visibleProfile = async (slug: string, viewer: IUser | null) => {
+    if (!viewer || !isCommunityRole(viewer.role)) return undefined;
     const user = await findUserBySlug(slug);
-    if (!user || !viewer || !isCommunityRole(user.role)) return undefined;
+    if (!user || !isCommunityRole(user.role)) return undefined;
     const isOwner = viewer.id === user.id;
-    if (user.status !== "active" && !isOwner && viewer.role !== "admin") return undefined;
+    const isActiveAdmin = viewer.role === "admin" && viewer.status === "active";
+    if (user.status !== "active" && !isOwner && !isActiveAdmin) return undefined;
     return { user, isOwner };
 }
 

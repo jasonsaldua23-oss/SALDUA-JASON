@@ -5,6 +5,7 @@ import { MatchWeightsForm } from "@/components/admin/CatalogueForms";
 import PageHeader from "@/components/layout/PageHeader";
 import ActionButton from "@/components/forms/ActionButton";
 import { setWeightsFrozenAction } from "@/lib/actions/evaluation";
+import { requireAdmin } from "@/lib/auth/guards";
 import { dayLabel } from "@/lib/relative-time";
 import { countCases, weightsFrozenAt } from "@/models/evaluation.model";
 import { loadMatchWeights } from "@/models/job.model";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Match settings" };
 const PARTS = [["skills", "Skills"], ["cred", "Certificates and licences"], ["exp", "Experience"], ["pref", "Preferences"]] as const;
 
 export default async function AdminSettingsPage() {
+    await requireAdmin();
     const [frozen, weights, cases] = await Promise.all([weightsFrozenAt(), loadMatchWeights(), countCases()]);
 
     return (

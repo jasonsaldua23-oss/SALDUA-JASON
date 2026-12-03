@@ -7,7 +7,8 @@ export const timeAgo = (iso: string, now = new Date()) => {
     if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
     if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)}d`;
     if (seconds < 5 * 7 * 86_400) return `${Math.floor(seconds / (7 * 86_400))}w`;
-    return then.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: then.getFullYear() === now.getFullYear() ? undefined : "numeric", timeZone: "Asia/Manila" });
+    const manilaYear = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }).slice(0, 4);
+    return then.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: manilaYear(then) === manilaYear(now) ? undefined : "numeric", timeZone: "Asia/Manila" });
 }
 
 // "3:45 PM"

@@ -167,6 +167,9 @@ describe("applications", () => {
 
         await setApplicationStatus(application.id, "interview", "Monday 9 AM");
         expect(await findApplication(id, good)).toMatchObject({ status: "interview", statusMessage: "Monday 9 AM" });
+        // Regression: resubmitting an active application preserves the employer's decision and original snapshot.
+        expect(await apply(good)).toBe(false);
+        expect(await findApplication(id, good)).toMatchObject({ status: "interview", statusMessage: "Monday 9 AM", snapshot: application.snapshot });
 
         expect(await withdrawApplication(application.id, fair)).toBe(false);          // someone else's application
         expect(await withdrawApplication(application.id, good)).toBe(true);

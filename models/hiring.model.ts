@@ -44,16 +44,27 @@ export const countToReview = async (posterId: number) =>
         WHERE j.poster_id = $1 AND a.withdrawn_at IS NULL AND a.status = 'received'
     `, [posterId])) ?? 0;
 
-export type RecentApplicant = { applicationId: number, jobId: number, jobTitle: string, name: string, slug: string, matchScore: number, status: ApplicationStatus, createdAt: string };
+export type RecentApplicant = {
+    applicationId: number, jobId: number, jobTitle: string, name: string, slug: string, matchScore: number, missingRequired: boolean, status: ApplicationStatus, createdAt: string,
+};
 
-export const recentApplicants = (posterId: number, limit = 6) =>
-    all<RecentApplicant>(`
+export const recentApplicants = async (posterId: number, limit = 6): Promise<RecentApplicant[]> => {
+    const rows = await all<Omit<RecentApplicant, "missingRequired"> & { snapshot: string }>(`
         SELECT a.id AS "applicationId", j.id AS "jobId", j.title AS "jobTitle", u.first_name || ' ' || u.last_name AS name, u.slug,
-               a.match_score AS "matchScore", a.status, a.created_at AS "createdAt"
+               a.match_score AS "matchScore", a.snapshot, a.status, a.created_at AS "createdAt"
         FROM applications a JOIN jobs j ON j.id = a.job_id JOIN users u ON u.id = a.applicant_id
         WHERE j.poster_id = $1 AND a.withdrawn_at IS NULL
         ORDER BY a.created_at DESC LIMIT $2
     `, [posterId, limit]);
+    return rows.map(({ snapshot, ...rest }) => {
+        let missingRequired = false;
+        try {
+            const parsed = JSON.parse(snapshot) as { match?: { missingRequired?: unknown[] } };
+            missingRequired = (parsed.match?.missingRequired?.length ?? 0) > 0;
+        } catch { /* ignore malformed snapshot */ }
+        return { ...rest, missingRequired };
+    });
+};
 
 // ---------- open to opportunities ----------
 

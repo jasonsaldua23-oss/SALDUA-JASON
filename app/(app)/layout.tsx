@@ -26,7 +26,8 @@ import { getProfileBasics } from "@/models/profile.model";
 
 // sections that belong to one role; everyone else gets "not found"
 const ROLE_SECTIONS: [prefix: string, role: Role][] = [
-    ["/admin", "admin"], ["/hiring", "employer"], ["/jobs/new", "employer"], ["/jobs/posted", "employer"], ["/career", "alumni"],
+    ["/admin", "admin"], ["/hiring", "employer"], ["/jobs/new", "employer"], ["/jobs/posted", "employer"],
+    ["/career", "alumni"], ["/plans", "alumni"], ["/jobs/saved", "alumni"], ["/applications", "alumni"], ["/mentorship", "alumni"], ["/tracer", "alumni"],
     ["/outcomes", "faculty"], ["/review", "reviewer"],
 ];
 

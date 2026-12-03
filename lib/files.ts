@@ -54,10 +54,14 @@ export const readUpload = async (id: string) => {
     }
 }
 
+export const removeUploadFile = (id: string, mime: ImageMime) => {
+    fs.rmSync(filePath(id, mime), { force: true });
+}
+
 export const deleteUpload = async (id: string | null | undefined) => {
     if (!id) return;
     const file = await findFile(id);
     if (!file) return;
     await deleteFileRow(id);
-    fs.rmSync(filePath(file.id, file.mime), { force: true });
+    removeUploadFile(file.id, file.mime);
 }

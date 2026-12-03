@@ -5,6 +5,7 @@ import EmptyState from "@/components/EmptyState";
 import UserAvatar from "@/components/UserAvatar";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { requireAdmin } from "@/lib/auth/guards";
 import { ageOn, formatMobile } from "@/lib/personal";
 import { getAlumniDetails, getEmployerDetails, getGraduateDetails } from "@/models/profile.model";
 import { listUsersByStatus } from "@/models/user.model";
@@ -16,6 +17,7 @@ const formatDate = (iso: string | null) =>
     iso ? new Date(iso).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" }) : "";
 
 export default async function VerificationsPage() {
+    await requireAdmin();
     const pendingUsers = await listUsersByStatus("pending");
     const pending = await Promise.all(pendingUsers.map(async (user) => ({
         user,

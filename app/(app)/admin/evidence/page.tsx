@@ -4,6 +4,7 @@ import { FileCheck2, FileText } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import EvidenceReviewForm from "@/components/admin/EvidenceReviewForm";
 import { Badge } from "@/components/ui/badge";
+import { requireAdmin } from "@/lib/auth/guards";
 import { formatMonth } from "@/lib/months";
 import { dayLabel, timeAgo } from "@/lib/relative-time";
 import { listEvidenceQueue, type EvidenceQueueItem } from "@/models/evidence.model";
@@ -40,6 +41,7 @@ const Proof = ({ item }: { item: EvidenceQueueItem }) => {
 
 // Career services checks each uploaded proof against the details the graduate gave.
 export default async function EvidencePage() {
+    await requireAdmin();
     const [pending, decided] = await Promise.all([listEvidenceQueue("pending"), listEvidenceQueue("decided")]);
 
     return (

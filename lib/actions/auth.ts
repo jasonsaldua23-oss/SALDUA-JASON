@@ -15,6 +15,7 @@ import { checkSignInCode, forgetTrustedDevices, isTrustedDevice, resendSignInCod
 import { recordAudit } from "@/lib/audit";
 import { ROLE_LABELS } from "@/lib/constants";
 import { deleteAccount } from "@/lib/my-data";
+import { lockEmail } from "@/models/loginAttempt.model";
 import { findUserById } from "@/models/user.model";
 
 const PASSWORD_FIELDS = ["password", "confirmPassword", "currentPassword"];
@@ -77,7 +78,11 @@ export const verifySignInCodeAction = async (_state: FormState, formData: FormDa
             const tries = result.attemptsLeft === 1 ? "1 try" : `${result.attemptsLeft} tries`;
             return { errors: { code: [`That code is not right. ${tries} left.`] } };
         }
-        if (result.reason === "blocked") await recordAudit({ action: "sign_in_code_blocked", actor: await findUserById(result.userId), ip });
+        if (result.reason === "blocked") {
+            const blockedUser = await findUserById(result.userId);
+            if (blockedUser) await lockEmail(blockedUser.email, ip);
+            await recordAudit({ action: "sign_in_code_blocked", actor: blockedUser, ip });
+        }
         clearSignInCookie();
         redirect("/login?code=expired");
     }

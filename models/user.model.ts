@@ -1,4 +1,4 @@
-import { all, isUniqueViolation, one, pluck, run, scalar } from "@/lib/db";
+import { all, isUniqueViolation, one, pluck, run, scalar, tx } from "@/lib/db";
 import type { Role } from "@/lib/constants";
 import { nowIso } from "@/lib/time";
 
@@ -107,14 +107,14 @@ export const insertUser = async (user: {
     for (let attempt = 1; ; attempt++) {
         try {
             const slug = await uniqueSlug(user.firstName, user.lastName);
-            const id = await scalar<number>(`
+            const id = await tx(() => scalar<number>(`
                 INSERT INTO users (email, password_hash, role, first_name, last_name, slug, status, email_verified_at, welcome_pending)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 RETURNING id
             `, [
                 user.email.trim().toLowerCase(), user.passwordHash, user.role, user.firstName.trim(), user.lastName.trim(),
                 slug, user.status ?? "unverified_email", user.emailVerified ? now : null, user.welcome ? 1 : 0,
-            ]);
+            ]));
             return id!;
         } catch (error) {
             const slugTaken = isUniqueViolation(error, "users_slug_key");

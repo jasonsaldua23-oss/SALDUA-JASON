@@ -57,6 +57,7 @@ export const startConversationAction = async (recipientId: number, _state: FormS
 
     const conversationId = (await findDirectConversation(user.id, recipient.id)) ?? (await createConversation(user.id, recipient.id));
     await deliver(conversationId, user.id, recipient.id, parsed.data.body);
+    revalidatePath("/messaging", "layout");
     redirect(`/messaging/${conversationId}`);
 }
 
@@ -66,7 +67,10 @@ export const markConversationReadAction = async (conversationId: number) => {
     const before = await countUnreadConversations(user.id);
     await markConversationRead(conversationId, user.id);
     const other = await otherMemberId(conversationId, user.id);
-    if (other && user.readReceipts) publish(other, { kind: "read", conversationId });
+    if (other && user.readReceipts) {
+        const recipient = await findUserById(other);
+        if (recipient?.readReceipts) publish(other, { kind: "read", conversationId });
+    }
     if ((await countUnreadConversations(user.id)) !== before) revalidatePath("/", "layout");
 }
 

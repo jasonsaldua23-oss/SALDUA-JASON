@@ -125,7 +125,7 @@ export default async function HiringPage() {
                                 <li key={applicant.applicationId} className="space-y-1 px-5 py-3">
                                     <div className="flex items-start justify-between gap-2">
                                         <Link href={`/jobs/${applicant.jobId}/applicants`} className="text-sm font-medium underline-offset-2 hover:underline">{applicant.name}</Link>
-                                        <MatchBadge score={applicant.matchScore} missingRequired={false} />
+                                        <MatchBadge score={applicant.matchScore} missingRequired={applicant.missingRequired} />
                                     </div>
                                     <p className="text-xs text-muted-foreground">{applicant.jobTitle} · {APPLICATION_STATUSES[applicant.status]} · {timeAgo(applicant.createdAt)}</p>
                                 </li>

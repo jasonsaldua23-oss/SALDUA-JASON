@@ -42,6 +42,7 @@ const reviewer = async () => {
 
 export const setResearchConsentAction = async (consent: boolean, _state: FormState): Promise<FormState> => {
     const user = await graduate();
+    if (user.status !== "active") return { message: "You can take part in the evaluation once career services verifies your account." };
     if (!(await setResearchConsent(user.id, !!consent))) return { ok: true };
     await log(user, consent ? "research_consent_given" : "research_consent_withdrawn", { type: "user", id: user.id, label: `${user.firstName} ${user.lastName}` });
     revalidatePath("/", "layout");
@@ -57,9 +58,10 @@ const ANSWER = z.enum(["met", "unmet", "unknown"], { error: "Choose an answer." 
 
 export const submitUnderstandingCheckAction = async (jobId: number, _state: CheckState, formData: FormData): Promise<CheckState> => {
     const user = await graduate();
+    if (user.status !== "active") return { message: "You can take part in the evaluation once career services verifies your account." };
     if (!(await hasResearchConsent(user.id))) return { message: "Join the evaluation in Settings first." };
     const job = await getJob(jobId);
-    if (!job) return { message: "This job is no longer available." };
+    if (!job || job.hiddenAt) return { message: "This job is no longer available." };
     if ((await listCheckAnswers(user.id, jobId)).length > 0) return { message: "You have already answered the check for this job." };
 
     const questions = understandingQuestions(await matchFor(user.id, job), `${user.id}:${jobId}`);
@@ -73,6 +75,8 @@ export const submitUnderstandingCheckAction = async (jobId: number, _state: Chec
 
     await saveUnderstandingCheck(user.id, jobId, answers);
     revalidatePath("/career");
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath("/admin/evaluation");
     return { ok: true, results: answers.map((a) => ({ ...a, correct: a.answer === a.actual })) };
 }
 
@@ -84,6 +88,7 @@ const feedbackSchema = z.object({
 
 export const submitFeedbackAction = async (_state: FormState, formData: FormData): Promise<FormState> => {
     const user = await graduate();
+    if (user.status !== "active") return { message: "You can take part in the evaluation once career services verifies your account." };
     if (!(await hasResearchConsent(user.id))) return { message: "Join the evaluation in Settings first." };
     const parsed = feedbackSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { errors: fieldErrors(parsed.error), values: formValues(formData), message: "Answer every statement." };

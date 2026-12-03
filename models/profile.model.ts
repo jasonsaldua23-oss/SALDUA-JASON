@@ -185,8 +185,8 @@ export const saveCareerPreferences = async (userId: number, careerAreas: string[
     await tx(async () => {
         await run("DELETE FROM career_interests WHERE user_id = $1", [userId]);
         await run("DELETE FROM preferred_regions WHERE user_id = $1", [userId]);
-        for (const area of careerAreas) await run("INSERT INTO career_interests (user_id, career_area) VALUES ($1, $2)", [userId, area]);
-        for (const region of regions) await run("INSERT INTO preferred_regions (user_id, region) VALUES ($1, $2)", [userId, region]);
+        for (const area of Array.from(new Set(careerAreas))) await run("INSERT INTO career_interests (user_id, career_area) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, area]);
+        for (const region of Array.from(new Set(regions))) await run("INSERT INTO preferred_regions (user_id, region) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, region]);
     });
 }
 

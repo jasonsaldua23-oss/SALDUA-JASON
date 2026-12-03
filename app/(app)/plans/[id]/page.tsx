@@ -9,9 +9,11 @@ import ResourceLine from "@/components/plans/ResourceLine";
 import WeeklyHoursForm from "@/components/plans/WeeklyHoursForm";
 import { Badge } from "@/components/ui/badge";
 import { deletePlanAction } from "@/lib/actions/plans";
-import { SKILL_LEVELS, type SkillLevel } from "@/lib/constants";
+import { SKILL_LEVELS, isCommunityRole, type SkillLevel } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
 import { matchFor } from "@/lib/jobs";
 import { PLAN_STATUSES, planProgress, schedule } from "@/lib/planner";
+import { manilaToday } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { getViewer } from "@/lib/viewer";
 import { getJob, loadCandidate } from "@/models/job.model";
@@ -22,7 +24,10 @@ export const metadata: Metadata = { title: "Development plan" };
 const STATUS_STYLE = { todo: "bg-muted text-muted-foreground", doing: "bg-unknown/10 text-unknown", done: "bg-met/10 text-met", skipped: "bg-muted text-muted-foreground line-through" };
 
 export default async function PlanPage({ params }: { params: { id: string } }) {
-    const [viewer, plan] = await Promise.all([getViewer(), getPlan(Number(params.id) || 0)]);
+    const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) return <NotFoundCard />;
+    const id = parsePositiveInt(params.id);
+    const plan = id ? await getPlan(id) : undefined;
     if (!plan || plan.userId !== viewer.id) return <NotFoundCard />;
 
     const items = schedule(plan.items, plan.startedOn, plan.weeklyHours);
@@ -88,7 +93,7 @@ export default async function PlanPage({ params }: { params: { id: string } }) {
                                 {item.due
                                     ? <>{item.parallel ? "Alongside the rest, by" : `About ${item.studyWeeks} week${item.studyWeeks === 1 ? "" : "s"}, target`} {formatDate(item.due)}</>
                                     : "Skipped: takes no time in the plan"}
-                                {item.status === "done" && item.doneAt && <> · done {formatDate(item.doneAt.slice(0, 10))}</>}
+                                {item.status === "done" && item.doneAt && <> · done {formatDate(manilaToday(new Date(item.doneAt)))}</>}
                             </p>
                             {item.status === "done" && item.kind !== "experience" && inProfile(item) && (
                                 <p className="text-xs text-met"><Badge variant="secondary" className="font-normal">In your profile</Badge></p>

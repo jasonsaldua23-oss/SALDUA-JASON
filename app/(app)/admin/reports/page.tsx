@@ -6,6 +6,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import ActionButton from "@/components/forms/ActionButton";
 import { Badge } from "@/components/ui/badge";
 import { resolveReportAction } from "@/lib/actions/admin";
+import { requireAdmin } from "@/lib/auth/guards";
 import { dayLabel, timeAgo } from "@/lib/relative-time";
 import { listReportGroups } from "@/models/admin.model";
 
@@ -15,6 +16,7 @@ const REMOVE_WORDS = { post: "Hide post", comment: "Hide comment", job: "Hide jo
 const TYPE_WORDS = { post: "Post", comment: "Comment", job: "Job", user: "Account", message: "Message" } as const;
 
 export default async function AdminReportsPage({ searchParams }: { searchParams: { view?: string } }) {
+    await requireAdmin();
     const view = searchParams.view === "handled" ? "handled" : "open";
     const groups = await listReportGroups(view);
 

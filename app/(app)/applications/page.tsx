@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { CircleCheck, FileText } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/layout/PageHeader";
@@ -19,6 +20,7 @@ const STEPS = ["received", "shortlisted", "interview"] as const;
 
 export default async function ApplicationsPage({ searchParams }: { searchParams: { applied?: string } }) {
     const viewer = await getViewer();
+    if (viewer.role !== "alumni") notFound();
     const applications = await listApplicationsByApplicant(viewer.id);
     const jobs = new Map((await getJobs(applications.map((application) => application.jobId))).map((job) => [job.id, job]));
 

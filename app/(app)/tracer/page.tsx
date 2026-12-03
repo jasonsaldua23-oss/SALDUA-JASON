@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { ClipboardList, Lock } from "lucide-react";
-import EmptyState from "@/components/EmptyState";
+import { notFound } from "next/navigation";
+import { ClipboardList } from "lucide-react";
 import TracerForm from "@/components/campus/TracerForm";
-import { Card } from "@/components/ui/card";
 import { dayLabel } from "@/lib/relative-time";
 import { STALE_DAYS } from "@/lib/tracer";
 import { getViewer } from "@/lib/viewer";
@@ -12,9 +11,7 @@ export const metadata: Metadata = { title: "Graduate tracer survey" };
 
 export default async function TracerPage() {
     const viewer = await getViewer();
-    if (viewer.role !== "alumni") {
-        return <Card className="mx-auto max-w-2xl"><EmptyState icon={Lock} title="The tracer survey is for graduates">Career services sees the results under Admin.</EmptyState></Card>;
-    }
+    if (viewer.role !== "alumni") notFound();
     const response = await getTracerResponse(viewer.id);
     const stale = response && Date.now() - new Date(response.updatedAt).getTime() > STALE_DAYS * 86_400_000;
 

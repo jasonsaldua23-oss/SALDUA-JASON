@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { MessageSquareText, Users } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import ActionButton from "@/components/forms/ActionButton";
@@ -8,6 +9,7 @@ import PersonCard from "@/components/network/PersonCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { removeConnectionAction, respondAction, withdrawAction } from "@/lib/actions/network";
+import { isCommunityRole } from "@/lib/constants";
 import { timeAgo } from "@/lib/relative-time";
 import { getViewer } from "@/lib/viewer";
 import { listConnections, listIncomingRequests, listOutgoingRequests, suggestPeople } from "@/models/connection.model";
@@ -26,6 +28,7 @@ const Section = ({ title, count, children, action }: { title: string, count?: nu
 
 export default async function NetworkPage() {
     const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) notFound();
 
     if (viewer.role !== "alumni") {
         return (

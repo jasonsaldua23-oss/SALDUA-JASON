@@ -149,10 +149,19 @@ export const createPlan = (userId: number, job: { id: number, title: string, org
     tx(async () => {
         const existing = await findPlanForJob(userId, job.id);
         if (existing) return existing;
-        const planId = (await scalar<number>(
-            "INSERT INTO plans (user_id, job_id, title, weekly_hours, started_on) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-            [userId, job.id, `${job.title} · ${job.orgName}`, weeklyHours, manilaToday()],
-        ))!;
+        let planId: number;
+        try {
+            planId = (await tx(() => scalar<number>(
+                "INSERT INTO plans (user_id, job_id, title, weekly_hours, started_on) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+                [userId, job.id, `${job.title} · ${job.orgName}`, weeklyHours, manilaToday()],
+            )))!;
+        } catch (error) {
+            if (isUniqueViolation(error)) {
+                const raced = await findPlanForJob(userId, job.id);
+                if (raced) return raced;
+            }
+            throw error;
+        }
         const finder = await reviewedResourceFinder();
         for (const item of itemsFromGaps(gaps, finder)) {
             await run(`
@@ -170,16 +179,17 @@ export const createPlan = (userId: number, job: { id: number, title: string, org
 
 const touch = (planId: number) => run("UPDATE plans SET updated_at = $1 WHERE id = $2", [nowIso(), planId]);
 
-export const setPlanItemStatus = async (itemId: number, userId: number, status: PlanStatus) => {
-    const planId = await scalar<number>(
-        "SELECT pi.plan_id FROM plan_items pi JOIN plans p ON p.id = pi.plan_id WHERE pi.id = $1 AND p.user_id = $2",
-        [itemId, userId],
-    );
-    if (!planId) return false;
-    await run("UPDATE plan_items SET status = $1, done_at = $2 WHERE id = $3", [status, status === "done" ? nowIso() : null, itemId]);
-    await touch(planId);
-    return true;
-}
+export const setPlanItemStatus = (itemId: number, userId: number, status: PlanStatus) =>
+    tx(async () => {
+        const planId = await scalar<number>(
+            "SELECT pi.plan_id FROM plan_items pi JOIN plans p ON p.id = pi.plan_id WHERE pi.id = $1 AND p.user_id = $2",
+            [itemId, userId],
+        );
+        if (!planId) return false;
+        await run("UPDATE plan_items SET status = $1, done_at = $2 WHERE id = $3", [status, status === "done" ? nowIso() : null, itemId]);
+        await touch(planId);
+        return true;
+    });
 
 export const setPlanWeeklyHours = async (planId: number, userId: number, weeklyHours: number) =>
     (await run("UPDATE plans SET weekly_hours = $1, updated_at = $2 WHERE id = $3 AND user_id = $4", [weeklyHours, nowIso(), planId, userId])).changes > 0;

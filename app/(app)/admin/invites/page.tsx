@@ -6,6 +6,7 @@ import InviteEmployerForm from "@/components/admin/InviteEmployerForm";
 import ActionButton from "@/components/forms/ActionButton";
 import { Badge } from "@/components/ui/badge";
 import { resendInviteAction, revokeInviteAction } from "@/lib/actions/invites";
+import { requireAdmin } from "@/lib/auth/guards";
 import { dayLabel } from "@/lib/relative-time";
 import { INVITE_DAYS, listInvites, type InviteState } from "@/models/invite.model";
 
@@ -15,6 +16,7 @@ const STATE_LABEL: Record<InviteState, string> = { pending: "Waiting", accepted:
 
 // Career services invites employers by email. Invited employers skip the verification queue.
 export default async function InvitesPage() {
+    await requireAdmin();
     const invites = await listInvites();
 
     return (

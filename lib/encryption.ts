@@ -79,12 +79,13 @@ export const decryptField = <T extends string | null | undefined>(value: T): T =
 // once everything is encrypted it finds nothing to do.
 export const encryptExistingPersonalData = async (client: PoolClient) => {
     const plain = (column: string) => `(${column} IS NOT NULL AND ${column} != '' AND ${column} NOT LIKE '${PREFIX}%')`;
-    const { rows } = await client.query<{ user_id: number, birth_date: string | null, mobile: string | null, id_number: string | null }>(
-        `SELECT user_id, birth_date, mobile, id_number FROM profiles WHERE ${plain("birth_date")} OR ${plain("mobile")} OR ${plain("id_number")}`,
-    );
-    if (rows.length === 0) return 0;
+    const check = await client.query(`SELECT 1 FROM profiles WHERE ${plain("birth_date")} OR ${plain("mobile")} OR ${plain("id_number")} LIMIT 1`);
+    if (check.rowCount === 0) return 0;
     await client.query("BEGIN");
     try {
+        const { rows } = await client.query<{ user_id: number, birth_date: string | null, mobile: string | null, id_number: string | null }>(
+            `SELECT user_id, birth_date, mobile, id_number FROM profiles WHERE ${plain("birth_date")} OR ${plain("mobile")} OR ${plain("id_number")} FOR UPDATE`,
+        );
         for (const row of rows) {
             await client.query(
                 "UPDATE profiles SET birth_date = $1, mobile = $2, id_number = $3 WHERE user_id = $4",
@@ -92,9 +93,9 @@ export const encryptExistingPersonalData = async (client: PoolClient) => {
             );
         }
         await client.query("COMMIT");
+        return rows.length;
     } catch (error) {
         await client.query("ROLLBACK");
         throw error;
     }
-    return rows.length;
 }

@@ -9,14 +9,15 @@ import { rejectSchema, staffAccountSchema } from "@/lib/validation/auth";
 import { approveUser, createStaffAccount, isWaitingForPassword, rejectUser, sendStaffPasswordLink } from "@/lib/auth/service";
 import { getCurrentUser, requestMeta } from "@/lib/auth/session";
 import {
-    addSkill, closeReports, countActiveAdmins, deleteMessage, reviewCredential, rolesAvailableTo, saveMatchWeights, setCommentHidden, setCredentialActive,
+    addSkill, closeReports, deleteMessage, reviewCredential, rolesAvailableTo, saveMatchWeights, setCommentHidden, setCredentialActive,
     setJobHidden, setPostHidden, setRole, setSkillActive, setSuspended,
 } from "@/models/admin.model";
 import { deleteResource, saveResource } from "@/models/plan.model";
 import { weightsFrozenAt } from "@/models/evaluation.model";
 import { findUserById, type IUser } from "@/models/user.model";
 import { personLabel, recordAudit, type AuditAction, type AuditTarget } from "@/lib/audit";
-import { scalar } from "@/lib/db";
+import { normalizeCredential } from "@/lib/catalogue";
+import { all, scalar, tx } from "@/lib/db";
 
 const skillName = async (id: number) => (await scalar<string>("SELECT name FROM skills WHERE id = $1", [id])) ?? `Skill #${id}`;
 const credentialName = async (id: number) => (await scalar<string>("SELECT name FROM credentials WHERE id = $1", [id])) ?? `Credential #${id}`;
@@ -62,8 +63,15 @@ export const setSuspendedAction = async (userId: number, suspended: boolean, _st
     if (userId === admin.id) return { message: "You cannot suspend your own account." };
     const target = await findUserById(userId);
     if (!target) return { message: "Unknown account." };
-    if (suspended && target.role === "admin" && (await countActiveAdmins()) <= 1) return { message: "Skillbridge needs at least one career services account." };
-    if (!(await setSuspended(userId, !!suspended))) return { message: suspended ? "Only verified accounts can be suspended." : "This account is not suspended." };
+    const outcome = await tx(async () => {
+        if (suspended && target.role === "admin") {
+            const admins = await all<{ id: number }>("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+            if (admins.length <= 1) return "last_admin" as const;
+        }
+        return (await setSuspended(userId, !!suspended)) ? "ok" as const : "invalid" as const;
+    });
+    if (outcome === "last_admin") return { message: "Skillbridge needs at least one career services account." };
+    if (outcome === "invalid") return { message: suspended ? "Only verified accounts can be suspended." : "This account is not suspended." };
     await log(admin, suspended ? "account_suspended" : "account_reinstated", await userTarget(userId));
     revalidatePath("/", "layout");
     return {
@@ -79,6 +87,7 @@ export const setRoleAction = async (userId: number, _state: FormState, formData:
     if (userId === admin.id) return { message: "Ask another career services member to change your own role." };
     const target = await findUserById(userId);
     if (!target) return { message: "Unknown account." };
+    if (target.status !== "active") return { message: "Only verified active accounts can change roles." };
     if (!isCommunityRole(target.role)) return { message: "Staff accounts keep their role. Suspend this account and add a new one instead." };
     if (target.role === role.data) return { ok: true };
     if (!(await rolesAvailableTo(userId)).includes(role.data)) {
@@ -87,8 +96,15 @@ export const setRoleAction = async (userId: number, _state: FormState, formData:
                 : "This person has no organization details, so they cannot be an employer.",
         };
     }
-    if (target.role === "admin" && target.status === "active" && (await countActiveAdmins()) <= 1) return { message: "Skillbridge needs at least one career services account." };
-    await setRole(userId, role.data);
+    const ok = await tx(async () => {
+        if (target.role === "admin" && target.status === "active") {
+            const admins = await all<{ id: number }>("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+            if (admins.length <= 1) return false;
+        }
+        await setRole(userId, role.data);
+        return true;
+    });
+    if (!ok) return { message: "Skillbridge needs at least one career services account." };
     await log(admin, "role_changed", await userTarget(userId), `${ROLE_LABELS[target.role]} to ${ROLE_LABELS[role.data]}`);
     revalidatePath("/", "layout");
     return { ok: true, message: `${target.firstName} is now ${ROLE_LABELS[role.data].toLowerCase()}.` };
@@ -181,7 +197,9 @@ export const setSkillActiveAction = async (skillId: number, active: boolean, _st
 
 export const reviewCredentialAction = async (credentialId: number, _state: FormState, formData: FormData): Promise<FormState> => {
     const admin = await currentAdmin();
-    const name = z.string().trim().min(2, "Enter the credential's name.").max(150, "Use at most 150 characters.").safeParse(formData.get("name"));
+    const name = z.string().trim().min(2, "Enter the credential's name.").max(150, "Use at most 150 characters.")
+        .refine((v) => normalizeCredential(v).length >= 2, "Include letters or numbers in the credential's name.")
+        .safeParse(formData.get("name"));
     if (!name.success) return { errors: { name: [name.error.issues[0].message] } };
     if (!(await reviewCredential(credentialId, name.data))) return { errors: { name: ["Another credential already has this name."] } };
     await log(admin, "credential_reviewed", { type: "credential", id: credentialId, label: name.data });

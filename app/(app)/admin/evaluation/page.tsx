@@ -4,6 +4,7 @@ import { CircleCheck, CircleDashed, Download } from "lucide-react";
 import ActionButton from "@/components/forms/ActionButton";
 import { Button } from "@/components/ui/button";
 import { createCasesAction, setWeightsFrozenAction } from "@/lib/actions/evaluation";
+import { requireAdmin } from "@/lib/auth/guards";
 import { BASELINE_DESCRIPTION, LIST_SIZE, MIN_JOBS, MIN_PROFILE, MIN_SKILLS, TARGETS, evaluationResults, understandingRate } from "@/lib/evaluation";
 import { dayLabel } from "@/lib/relative-time";
 import {
@@ -67,6 +68,7 @@ const CaseTable = ({ rows, caption }: { rows: Summary["rows"], caption: string }
 
 // Objective 6 (recommendation relevance) and objective 7 (alumni evaluations), set up and read here.
 export default async function EvaluationPage() {
+    await requireAdmin();
     const [frozen, figures, eligibleList, cases, data, reviewers, checkAnswers, recruited, completed] = await Promise.all([
         weightsFrozenAt(),
         catalogueFigures(),
@@ -89,8 +91,8 @@ export default async function EvaluationPage() {
         { label: "Job profiles from verified employers (objective 3)", now: String(figures.jobProfiles), target: String(TARGETS.jobProfiles), met: figures.jobProfiles >= TARGETS.jobProfiles },
         { label: "Verified employer organizations (objective 2)", now: String(figures.employers), target: String(TARGETS.employers), met: figures.employers >= TARGETS.employers },
         { label: "Complete paired cases (objective 6)", now: String(results.n), target: String(TARGETS.cases), met: results.n >= TARGETS.cases },
-        { label: "Skillbridge precision@5 (objective 6)", now: two(results.skillbridge), target: two(TARGETS.precision), met: (results.skillbridge ?? 0) >= TARGETS.precision },
-        { label: "Improvement over the baseline (objective 6)", now: signed(p.mean), target: signed(TARGETS.gain), met: (p.mean ?? -1) >= TARGETS.gain },
+        { label: "Skillbridge precision@5 (objective 6)", now: results.n >= 2 ? two(results.skillbridge) : "–", target: two(TARGETS.precision), met: results.n >= 2 && (results.skillbridge ?? 0) >= TARGETS.precision },
+        { label: "Improvement over the baseline (objective 6)", now: results.n >= 2 ? signed(p.mean) : "–", target: signed(TARGETS.gain), met: results.n >= 2 && (p.mean ?? -1) >= TARGETS.gain },
         { label: "Graduates recruited (objective 7)", now: String(recruited), target: String(TARGETS.recruitment), met: recruited >= TARGETS.recruitment },
         { label: "Alumni evaluations completed (objective 7)", now: String(completed), target: String(TARGETS.evaluations), met: completed >= TARGETS.evaluations },
         { label: "Read their first explanation correctly (objective 7)", now: pct(understanding.rate), target: pct(TARGETS.understanding), met: (understanding.rate ?? 0) >= TARGETS.understanding },

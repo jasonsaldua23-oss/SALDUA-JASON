@@ -1,10 +1,11 @@
 // "Your data" (Data Privacy Act of 2012: the right to access and the right to erasure).
-import { all, one, pluck, run, scalar } from "@/lib/db";
+import { all, one, pluck, run, tx } from "@/lib/db";
 import { recordAudit } from "@/lib/audit";
 import { verifyPassword } from "@/lib/auth/password";
 import { lockedUntil, recordLoginAttempt } from "@/models/loginAttempt.model";
 import { removeEvidenceFile } from "@/lib/evidence";
-import { deleteUpload } from "@/lib/files";
+import { removeUploadFile } from "@/lib/files";
+import type { ImageMime } from "@/models/file.model";
 import { listEvidenceFiles } from "@/models/evidence.model";
 import { getFullProfile, getGraduateDetails } from "@/models/profile.model";
 import { findUserRowById, type IUser } from "@/models/user.model";
@@ -63,14 +64,24 @@ export const collectMyData = async (user: IUser) => {
         all("SELECT action, details, ip, created_at AS at FROM audit_log WHERE actor_id = $1 ORDER BY id", [id]),
     ]);
 
-    const developmentPlans = await Promise.all(rawPlans.map(async (plan) => ({
+    const planIds = rawPlans.map((p) => Number(p.id));
+    const mentorshipIds = rawMentorships.map((m) => Number(m.id));
+    const [allPlanItems, allSessions] = await Promise.all([
+        planIds.length
+            ? all<Record<string, unknown> & { planId: number }>('SELECT plan_id AS "planId", label, kind, tag, status, weeks, hours, done_at AS "doneAt" FROM plan_items WHERE plan_id = ANY($1::int[]) ORDER BY plan_id, position', [planIds])
+            : Promise.resolve([]),
+        mentorshipIds.length
+            ? all<Record<string, unknown> & { mentorshipId: number }>('SELECT mentorship_id AS "mentorshipId", scheduled_at AS "startsAt", duration_minutes AS minutes, mode, location, agenda, status FROM mentorship_sessions WHERE mentorship_id = ANY($1::int[]) ORDER BY mentorship_id, id', [mentorshipIds])
+            : Promise.resolve([]),
+    ]);
+    const developmentPlans = rawPlans.map((plan) => ({
         ...plan,
-        steps: await all('SELECT label, kind, tag, status, weeks, hours, done_at AS "doneAt" FROM plan_items WHERE plan_id = $1 ORDER BY position', [plan.id]),
-    })));
-    const mentorships = await Promise.all(rawMentorships.map(async (m) => ({
+        steps: allPlanItems.filter((item) => item.planId === Number(plan.id)).map(({ planId: _pid, ...step }) => step),
+    }));
+    const mentorships = rawMentorships.map((m) => ({
         ...m,
-        sessions: await all('SELECT scheduled_at AS "startsAt", duration_minutes AS minutes, mode, location, agenda, status FROM mentorship_sessions WHERE mentorship_id = $1', [m.id]),
-    })));
+        sessions: allSessions.filter((s) => s.mentorshipId === Number(m.id)).map(({ mentorshipId: _mid, ...session }) => session),
+    }));
 
     return {
         about: "Everything Skillbridge keeps about you, as of the date below. Passwords and security tokens are stored only as one-way hashes and are not included.",
@@ -125,13 +136,25 @@ export const deleteAccount = async (user: IUser, password: string, ip: string | 
         await recordLoginAttempt(row.email, ip, false);
         return "wrong_password";
     }
-    if (user.role === "admin" && ((await scalar<number>("SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active'")) ?? 0) <= 1) return "last_admin";
+    const outcome = await tx(async () => {
+        if (user.role === "admin") {
+            const admins = await all<{ id: number }>("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+            if (admins.length <= 1) return { status: "last_admin" as const, files: [] as { id: string, mime: ImageMime }[], evidenceIds: [] as string[] };
+        }
+        const files = await all<{ id: string, mime: ImageMime }>("SELECT id, mime FROM files WHERE owner_id = $1", [user.id]);
+        const evidenceIds = (await listEvidenceFiles(user.id)).map((e) => e.fileId);
+        const convIds = await pluck<number>("SELECT conversation_id FROM conversation_members WHERE user_id = $1", [user.id]);
+        await recordAudit({ action: "account_deleted", actor: user, target: { type: "user", id: user.id, label: `${user.firstName} ${user.lastName}` }, details: user.role, ip });
+        await run("DELETE FROM users WHERE id = $1", [user.id]);
+        if (convIds.length > 0) {
+            await run("DELETE FROM conversations WHERE id = ANY($1::int[]) AND (SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id = conversations.id) < 2", [convIds]);
+        }
+        return { status: "deleted" as const, files, evidenceIds };
+    });
+    if (outcome.status === "last_admin") return "last_admin";
 
-    const fileIds = await pluck<string>("SELECT id FROM files WHERE owner_id = $1", [user.id]);
-    for (const id of fileIds) await deleteUpload(id);
-    for (const { fileId } of await listEvidenceFiles(user.id)) removeEvidenceFile(fileId);
-
-    await recordAudit({ action: "account_deleted", actor: user, target: { type: "user", id: user.id, label: `${user.firstName} ${user.lastName}` }, details: user.role, ip });
-    await run("DELETE FROM users WHERE id = $1", [user.id]);
+    // Remove uploaded files from disk only after the database deletion commits
+    for (const file of outcome.files) removeUploadFile(file.id, file.mime);
+    for (const fileId of outcome.evidenceIds) removeEvidenceFile(fileId);
     return "deleted";
 }

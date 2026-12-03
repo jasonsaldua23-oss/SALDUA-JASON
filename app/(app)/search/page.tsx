@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Search, SearchX } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PostCard from "@/components/feed/PostCard";
@@ -10,7 +11,7 @@ import ConnectButton from "@/components/network/ConnectButton";
 import PersonCard from "@/components/network/PersonCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ROLE_LABELS } from "@/lib/constants";
+import { ROLE_LABELS, isCommunityRole } from "@/lib/constants";
 import { matchFor } from "@/lib/jobs";
 import { getViewer } from "@/lib/viewer";
 import { connectionState } from "@/models/connection.model";
@@ -26,13 +27,15 @@ const PREVIEW = 3;
 
 export default async function SearchPage({ searchParams }: { searchParams: { q?: string, type?: string } }) {
     const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) notFound();
     const q = searchParams.q?.trim().slice(0, 100) ?? "";
     const type: SearchType = searchParams.type && searchParams.type in TYPES ? searchParams.type as SearchType : "all";
     const limit = type === "all" ? PREVIEW + 1 : 30;
+    const peopleLimit = type === "all" ? PREVIEW + 2 : 30;
     const href = (target: SearchType) => `/search?${new URLSearchParams({ q, ...(target === "all" ? {} : { type: target }) })}`;
 
     const [rawPeople, jobs, postIds] = await Promise.all([
-        q && (type === "all" || type === "people") ? searchPeople(q, limit) : Promise.resolve([]),
+        q && (type === "all" || type === "people") ? searchPeople(q, peopleLimit) : Promise.resolve([]),
         q && (type === "all" || type === "jobs") ? listOpenJobs({ q }, limit) : Promise.resolve([]),
         q && (type === "all" || type === "posts") ? searchPostIds(q, limit) : Promise.resolve([]),
     ]);

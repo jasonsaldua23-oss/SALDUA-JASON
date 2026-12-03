@@ -88,6 +88,30 @@ describe("encrypted personal details", () => {
 });
 
 describe("two-step sign-in", () => {
+    // Regression: parallel requests must not reuse a code or lose failed attempts.
+    it("consumes a code only once under concurrent requests", async () => {
+        const user = (await findUserById(await makeAlumni()))!;
+        const token = await startSignInChallenge(user, "/feed");
+        const code = await newestCode(user.email);
+        const results = await Promise.all(Array.from({ length: 3 }, () => checkSignInCode(token, code)));
+        expect(results.filter((result) => result.ok)).toHaveLength(1);
+    });
+
+    it("counts concurrent incorrect codes toward the five-attempt limit", async () => {
+        const user = (await findUserById(await makeAlumni()))!;
+        const token = await startSignInChallenge(user, "/feed");
+        const code = await newestCode(user.email);
+        await Promise.all(Array.from({ length: 5 }, () => checkSignInCode(token, otherThan(code))));
+        expect(await checkSignInCode(token, code)).toEqual({ ok: false, reason: "expired" });
+    });
+
+    it("invalidates pending sign-in codes when the password changes", async () => {
+        const user = (await findUserById(await makeAlumni()))!;
+        const token = await startSignInChallenge(user, "/feed");
+        const code = await newestCode(user.email);
+        expect(await changePassword(user.id, GOOD_PASSWORD, "ChangedBridge2027")).toEqual({ ok: true });
+        expect(await checkSignInCode(token, code)).toEqual({ ok: false, reason: "expired" });
+    });
     it("emails a 6-digit code that finishes the sign-in once, and stores only its hash", async () => {
         const user = (await findUserById(await makeAlumni()))!;
         const token = await startSignInChallenge(user, "/jobs");

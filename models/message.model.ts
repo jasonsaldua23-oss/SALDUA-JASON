@@ -27,6 +27,11 @@ export const findDirectConversation = (a: number, b: number) =>
 
 export const createConversation = (a: number, b: number) =>
     tx(async () => {
+        // Serialize direct-conversation creation for this pair so concurrent sends never create duplicate threads
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        await run("SELECT pg_advisory_xact_lock(hashtext($1))", [`dm:${lo}:${hi}`]);
+        const existing = await findDirectConversation(a, b);
+        if (existing) return existing;
         const id = (await scalar<number>("INSERT INTO conversations DEFAULT VALUES RETURNING id"))!;
         await run("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2)", [id, a]);
         await run("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2)", [id, b]);

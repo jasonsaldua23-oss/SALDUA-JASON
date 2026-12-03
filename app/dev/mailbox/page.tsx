@@ -14,13 +14,31 @@ import { mailboxMode } from "@/lib/mailbox";
 export const metadata: Metadata = { title: "Local inbox" };
 export const dynamic = "force-dynamic";
 
-// links to this app open relative to wherever it is running (any port), others open as they are
+// links to this app open relative to wherever it is running (any port), others open safely as http(s)
+const safeEmailHref = (raw: string): { href: string, external: boolean } | null => {
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        const appOrigin = new URL(appUrl()).origin;
+        if (parsed.origin === appOrigin && parsed.pathname.startsWith("/") && !parsed.pathname.startsWith("//")) {
+            return { href: `${parsed.pathname}${parsed.search}${parsed.hash}` || "/", external: false };
+        }
+        return { href: parsed.href, external: true };
+    } catch {
+        return null;
+    }
+};
+
 const EmailBody = ({ text }: { text: string }) => (
     <p className="whitespace-pre-wrap break-words text-sm">
         {text.split(/(https?:\/\/\S+)/g).map((part, i) => {
             if (!/^https?:\/\//.test(part)) return part;
-            const href = part.startsWith(appUrl()) ? part.slice(appUrl().length) || "/" : part;
-            return <a key={i} href={href} className="font-medium text-primary underline underline-offset-2">{part}</a>;
+            const link = safeEmailHref(part);
+            if (!link) return part;
+            return (
+                <a key={i} href={link.href} {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                    className="font-medium text-primary underline underline-offset-2">{part}</a>
+            );
         })}
     </p>
 );

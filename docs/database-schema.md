@@ -1,12 +1,12 @@
 # Database schema
 
-Skillbridge stores everything in one SQLite file (`data/skillbridge.db` by default). The schema is the SQL in `db/migrations/`, applied in order by `lib/db.ts` (`npm run db:migrate`, or automatically when the app starts). There are 47 tables, including `schema_migrations`.
+Skillbridge uses PostgreSQL via `DATABASE_URL`. Active migrations live in `db/pg-migrations/` and are applied by `lib/db.ts` (`npm run db:migrate`, or automatically when the app starts). The earlier SQLite files in `db/migrations/` are historical references. The tables below describe the original modules; use `001_schema.sql` for the full current schema, including faculty/reviewer roles and later features. Migration `002_server_only_access.sql` enables RLS and revokes direct access from Supabase browser roles; the server connection retains owner access.
 
 Conventions:
 
 - Every timestamp is ISO-8601 UTC text (`2026-10-24T01:30:00.000Z`), so text comparison sorts correctly. Dates without a time are `YYYY-MM-DD`, months are `YYYY-MM`. Pages show times in Philippine time (UTC+8).
 - Lists of choices are text columns with a `CHECK` constraint.
-- Foreign keys are on (`PRAGMA foreign_keys = ON`). Deleting a user deletes what only they own.
+- PostgreSQL enforces foreign keys. Ownership relationships use the cascade or nullification behavior defined in the active migration.
 - `*` marks the primary key. **FK** means "linked to".
 
 ## Accounts (`002_accounts.sql`, `003_alumni_only.sql`, `014_signup_details.sql`, `015_security.sql`)

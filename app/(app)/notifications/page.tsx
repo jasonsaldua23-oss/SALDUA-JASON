@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Bell, Briefcase, CircleCheck, GraduationCap } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import UserAvatar from "@/components/UserAvatar";
 import { MarkNotificationsRead } from "@/components/messaging/MarkRead";
 import { Card } from "@/components/ui/card";
+import { isCommunityRole } from "@/lib/constants";
 import { fileUrl } from "@/lib/files";
 import { describeNotification } from "@/lib/notification-text";
 import { fullDateTime, timeAgo } from "@/lib/relative-time";
@@ -18,6 +20,7 @@ const SYSTEM_ICONS: Record<string, typeof Bell> = { job_match: Briefcase, applic
 
 export default async function NotificationsPage() {
     const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) notFound();
     const notifications = await listNotifications(viewer.id);
 
     return (

@@ -6,7 +6,7 @@ import { nowIso } from "@/lib/time";
 import type { CandidateProfile, JobRequirements, MatchWeights } from "@/lib/matching";
 import { yearsByArea } from "@/lib/matching";
 import { credentialIdFor } from "./certification.model";
-import { listExperience } from "./experience.model";
+import { listExperience, listExperienceByUsers } from "./experience.model";
 
 export { APPLICATION_STATUSES, JOB_TYPES, WORK_MODES };
 export type WorkMode = keyof typeof WORK_MODES;
@@ -228,12 +228,14 @@ export const findApplicationById = async (id: number) => {
 
 export const saveApplication = async (jobId: number, applicantId: number, note: string, snapshot: ApplicationSnapshot) => {
     const now = nowIso();
-    await run(`
+    // Fix: duplicate submissions must not reset an employer's decision; only withdrawn applications restart.
+    return (await run(`
         INSERT INTO applications (job_id, applicant_id, note, snapshot, match_score, created_at, updated_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
         ON CONFLICT(job_id, applicant_id) DO UPDATE SET note = excluded.note, snapshot = excluded.snapshot, match_score = excluded.match_score,
             status = 'received', status_message = '', withdrawn_at = NULL, created_at = excluded.created_at, updated_at = excluded.updated_at
-    `, [jobId, applicantId, note, JSON.stringify(snapshot), snapshot.match.score, now, now]);
+        WHERE applications.withdrawn_at IS NOT NULL
+    `, [jobId, applicantId, note, JSON.stringify(snapshot), snapshot.match.score, now, now])).changes > 0;
 }
 
 export const withdrawApplication = async (applicationId: number, applicantId: number) => {
@@ -283,6 +285,77 @@ export const loadCandidate = async (userId: number): Promise<CandidateProfile> =
         interests,
         regions,
     };
+}
+
+export const loadCandidates = async (userIds: number[]): Promise<Map<number, CandidateProfile>> => {
+    const unique = Array.from(new Set(userIds));
+    const result = new Map<number, CandidateProfile>();
+    if (unique.length === 0) return result;
+    const [flagRows, expByUser, certRows, skillRows, interestRows, regionRows] = await Promise.all([
+        all<{ user_id: number, no_experience: number, no_certifications: number }>(
+            "SELECT user_id, no_experience, no_certifications FROM profiles WHERE user_id = ANY($1::int[])",
+            [unique],
+        ),
+        listExperienceByUsers(unique),
+        all<{ user_id: number, credential_id: number }>(
+            "SELECT user_id, credential_id FROM certifications WHERE user_id = ANY($1::int[])",
+            [unique],
+        ),
+        all<{ user_id: number, skill_id: number, level: SkillLevel }>(
+            "SELECT user_id, skill_id, level FROM user_skills WHERE user_id = ANY($1::int[])",
+            [unique],
+        ),
+        all<{ user_id: number, career_area: string }>(
+            "SELECT user_id, career_area FROM career_interests WHERE user_id = ANY($1::int[])",
+            [unique],
+        ),
+        all<{ user_id: number, region: string }>(
+            "SELECT user_id, region FROM preferred_regions WHERE user_id = ANY($1::int[])",
+            [unique],
+        ),
+    ]);
+
+    const flagsByUser = new Map(flagRows.map((row) => [row.user_id, row]));
+    const certsByUser = new Map<number, number[]>();
+    for (const row of certRows) {
+        const list = certsByUser.get(row.user_id);
+        if (list) list.push(row.credential_id);
+        else certsByUser.set(row.user_id, [row.credential_id]);
+    }
+    const skillsByUser = new Map<number, Map<number, SkillLevel>>();
+    for (const row of skillRows) {
+        let map = skillsByUser.get(row.user_id);
+        if (!map) { map = new Map(); skillsByUser.set(row.user_id, map); }
+        map.set(row.skill_id, row.level);
+    }
+    const interestsByUser = new Map<number, string[]>();
+    for (const row of interestRows) {
+        const list = interestsByUser.get(row.user_id);
+        if (list) list.push(row.career_area);
+        else interestsByUser.set(row.user_id, [row.career_area]);
+    }
+    const regionsByUser = new Map<number, string[]>();
+    for (const row of regionRows) {
+        const list = regionsByUser.get(row.user_id);
+        if (list) list.push(row.region);
+        else regionsByUser.set(row.user_id, [row.region]);
+    }
+
+    for (const userId of unique) {
+        const flags = flagsByUser.get(userId);
+        const experience = expByUser.get(userId) ?? [];
+        const credentials = certsByUser.get(userId) ?? [];
+        result.set(userId, {
+            skills: skillsByUser.get(userId) ?? new Map(),
+            credentials: new Set(credentials),
+            credentialsKnown: credentials.length > 0 || !!flags?.no_certifications,
+            experienceKnown: experience.length > 0 || !!flags?.no_experience,
+            yearsByArea: yearsByArea(experience),
+            interests: interestsByUser.get(userId) ?? [],
+            regions: regionsByUser.get(userId) ?? [],
+        });
+    }
+    return result;
 }
 
 export const requirementsOf = (job: IJob): JobRequirements => ({

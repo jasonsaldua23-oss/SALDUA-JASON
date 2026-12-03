@@ -9,7 +9,7 @@ export const mentorSettingsSchema = z.object({
     maxMentees: z.coerce.number({ error: "Enter a number from 1 to 10." }).int("Use a whole number.").min(1, "Take at least 1 mentee.").max(10, "Take at most 10 mentees."),
     availability: text(200).min(3, "Say when you are usually free, e.g. Saturday mornings, online."),
     about: text(1000).default(""),
-    topics: z.array(z.enum(MENTOR_TOPICS)).min(1, "Choose at least one topic you can help with."),
+    topics: z.array(z.enum(MENTOR_TOPICS)).transform((a) => Array.from(new Set(a))).pipe(z.array(z.enum(MENTOR_TOPICS)).min(1, "Choose at least one topic you can help with.")),
 });
 
 export const mentorSettingsFromForm = (formData: FormData) => ({

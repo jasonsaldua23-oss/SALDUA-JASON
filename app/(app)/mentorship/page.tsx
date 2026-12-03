@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { CalendarClock, HeartHandshake, Search, Settings2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PersonCard from "@/components/network/PersonCard";
@@ -15,9 +16,7 @@ export const metadata: Metadata = { title: "Mentorship" };
 
 export default async function MentorshipPage() {
     const viewer = await getViewer();
-    if (viewer.role !== "alumni") {
-        return <Card className="mx-auto max-w-2xl"><EmptyState icon={HeartHandshake} title="Mentorship is between alumni">Experienced graduates guide recent ones here.</EmptyState></Card>;
-    }
+    if (viewer.role !== "alumni") notFound();
 
     const [all, settings] = await Promise.all([listMentorshipsFor(viewer.id), getMentorSettings(viewer.id)]);
     const incoming = all.filter((m) => m.status === "pending" && m.mentorId === viewer.id);

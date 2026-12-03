@@ -1,5 +1,5 @@
 // What career services needs to run Skillbridge: statistics, people, moderation and the catalogue.
-import { all, one, run, scalar, tx } from "@/lib/db";
+import { all, isUniqueViolation, one, run, scalar, tx } from "@/lib/db";
 import { normalizeCredential } from "@/lib/catalogue";
 import type { Role } from "@/lib/constants";
 import type { MatchWeights } from "@/lib/matching";
@@ -88,7 +88,11 @@ export const setSuspended = (userId: number, suspended: boolean) =>
             "UPDATE users SET status = $1, updated_at = $2 WHERE id = $3 AND status = $4",
             [suspended ? "suspended" : "active", nowIso(), userId, suspended ? "active" : "suspended"],
         )).changes > 0;
-        if (changed && suspended) await run("DELETE FROM sessions WHERE user_id = $1", [userId]);
+        if (changed && suspended) {
+            await run("DELETE FROM sessions WHERE user_id = $1", [userId]);
+            await run("DELETE FROM trusted_devices WHERE user_id = $1", [userId]);
+            await run("DELETE FROM sign_in_challenges WHERE user_id = $1", [userId]);
+        }
         return changed;
     });
 
@@ -235,7 +239,14 @@ export const closeReports = async (targetType: string, targetId: number, adminId
         [decision, adminId, nowIso(), targetType, targetId],
     )).changes;
 
-export const deleteMessage = async (messageId: number) => (await run("DELETE FROM messages WHERE id = $1", [messageId])).changes > 0;
+export const deleteMessage = (messageId: number) =>
+    tx(async () => {
+        const row = await one<{ conversation_id: number }>("DELETE FROM messages WHERE id = $1 RETURNING conversation_id", [messageId]);
+        if (!row) return false;
+        const latest = await scalar<string>("SELECT MAX(created_at) FROM messages WHERE conversation_id = $1", [row.conversation_id]);
+        await run("UPDATE conversations SET last_message_at = $1 WHERE id = $2", [latest ?? null, row.conversation_id]);
+        return true;
+    });
 
 // ---------- catalogue ----------
 
@@ -269,7 +280,12 @@ export const reviewCredential = async (credentialId: number, name: string) => {
     const normalized = normalizeCredential(name);
     const clash = await one("SELECT id FROM credentials WHERE normalized_name = $1 AND id <> $2", [normalized, credentialId]);
     if (clash) return false;
-    return (await run("UPDATE credentials SET name = $1, normalized_name = $2, created_by = NULL, active = 1 WHERE id = $3", [name, normalized, credentialId])).changes > 0;
+    try {
+        return (await run("UPDATE credentials SET name = $1, normalized_name = $2, created_by = NULL, active = 1 WHERE id = $3", [name, normalized, credentialId])).changes > 0;
+    } catch (error) {
+        if (isUniqueViolation(error)) return false;
+        throw error;
+    }
 }
 
 export const setCredentialActive = async (credentialId: number, active: boolean) =>

@@ -74,6 +74,14 @@ describe("fetching (against a local test server)", () => {
             if (request.url === "/redirect") { response.writeHead(302, { Location: "/page" }); return response.end(); }
             if (request.url === "/image") { response.writeHead(200, { "Content-Type": "image/png" }); return response.end("png"); }
             if (request.url === "/loop") { response.writeHead(302, { Location: "/loop" }); return response.end(); }
+            // Regression: bytes arrive often enough to defeat a socket inactivity timeout.
+            if (request.url === "/trickle") {
+                response.writeHead(200, { "Content-Type": "text/html" });
+                response.write("<head>");
+                const timer = setInterval(() => response.write(" "), 100);
+                response.on("close", () => clearInterval(timer));
+                return;
+            }
             response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
             response.end(`<head><meta property="og:title" content="Graduate Job Fair"><meta name="description" content="Meet 40 employers."></head>`);
         });
@@ -83,6 +91,12 @@ describe("fetching (against a local test server)", () => {
     afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
     const local = { allowed: () => true, anyPort: true };
+
+    it("enforces the total deadline even when the response keeps sending bytes", async () => {
+        const start = Date.now();
+        expect(await fetchPage(new URL(`${base}/trickle`), local)).toBeNull();
+        expect(Date.now() - start).toBeLessThan(7000);
+    });
 
     it("is refused for a private address unless explicitly allowed", async () => {
         expect(await fetchPage(new URL(`${base}/page`))).toBeNull();

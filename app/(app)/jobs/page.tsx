@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Bookmark, BriefcaseBusiness, FileText, LayoutDashboard, Plus, SearchX, ShieldCheck, Sparkles, UserSearch } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { inputClass } from "@/components/forms/FormField";
@@ -9,7 +10,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import SaveJobButton from "@/components/jobs/SaveJobButton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { CAREER_AREAS, JOB_TYPES, REGIONS, WORK_MODES } from "@/lib/constants";
+import { CAREER_AREAS, JOB_TYPES, REGIONS, WORK_MODES, isCommunityRole } from "@/lib/constants";
 import { rankedJobsFor } from "@/lib/jobs";
 import { getViewerOrGuest } from "@/lib/viewer";
 import { listOpenJobs, listSavedJobIds, type JobFilters } from "@/models/job.model";
@@ -22,7 +23,9 @@ type Params = { q?: string, area?: string, region?: string, type?: string, mode?
 const pick = (value: string | undefined, allowed: readonly string[]) => (value && allowed.includes(value) ? value : undefined);
 
 export default async function JobsPage({ searchParams }: { searchParams: Params }) {
-    const [viewer, catalogue] = await Promise.all([getViewerOrGuest(), listCatalogueSkills()]);
+    const viewer = await getViewerOrGuest();
+    if (viewer && !isCommunityRole(viewer.role)) notFound();
+    const catalogue = await listCatalogueSkills();
     const filters: JobFilters = {
         q: searchParams.q?.trim().slice(0, 100) || undefined,
         area: pick(searchParams.area, CAREER_AREAS),

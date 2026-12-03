@@ -30,7 +30,7 @@ export const describeNotification = (n: INotification): { text: string, href: st
         case "session_proposed": return { text: `${actor} proposed a mentoring session.`, href: mentorshipHref };
         case "session_confirmed": return { text: `${actor} confirmed your mentoring session.`, href: mentorshipHref };
         case "session_cancelled": return { text: `${actor} cancelled a mentoring session.`, href: mentorshipHref };
-        case "verified": return { text: "Career services verified your account. You can now post, connect and apply.", href: "/feed" };
+        case "verified": return { text: "Career services verified your account. You now have full access to Skillbridge.", href: "/feed" };
         case "evidence_reviewed": {
             const name = typeof n.data.name === "string" ? n.data.name : "your certificate";
             return n.data.decision === "approved"

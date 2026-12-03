@@ -3,6 +3,8 @@ import Link from "next/link";
 import NotFoundCard from "@/components/layout/NotFoundCard";
 import { ArrowLeft } from "lucide-react";
 import EventForm from "@/components/admin/EventForm";
+import { requireAdmin } from "@/lib/auth/guards";
+import { parsePositiveInt } from "@/lib/forms";
 import { isoToManilaInput } from "@/lib/time";
 import { getEvent } from "@/models/campus.model";
 
@@ -10,8 +12,10 @@ export const metadata: Metadata = { title: "Event" };
 
 // /admin/events/new, or /admin/events/<id> to edit
 export default async function EventEditorPage({ params }: { params: { id: string } }) {
+    await requireAdmin();
     const isNew = params.id === "new";
-    const event = isNew ? undefined : await getEvent(Number(params.id) || 0);
+    const id = isNew ? null : parsePositiveInt(params.id);
+    const event = id ? await getEvent(id) : undefined;
     if (!isNew && !event) return <NotFoundCard />;
 
     return (

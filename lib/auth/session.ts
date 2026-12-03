@@ -5,7 +5,7 @@ import { appUrl } from "@/lib/mail";
 import { randomToken, sha256 } from "./crypto";
 import { DEVICE_COOKIE, SESSION_COOKIE, SESSION_DAYS, SIGN_IN_CODE_MINUTES, SIGN_IN_COOKIE } from "./policy";
 import { trustDevice } from "./two-factor";
-import { deleteSession, deleteUserSessions, findSessionUser, insertSession } from "@/models/session.model";
+import { deleteSession, deleteUserSessions, findSessionUser, insertSession, maybePruneExpiredAuthRecords } from "@/models/session.model";
 import { toUser, touchLastSeen } from "@/models/user.model";
 
 const secureCookies = () => appUrl().startsWith("https://");
@@ -23,6 +23,7 @@ export const startSession = async (userId: number) => {
     const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60_000);
     await insertSession(sha256(token), userId, expires.toISOString(), requestMeta());
     cookies().set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: secureCookies(), path: "/", expires });
+    maybePruneExpiredAuthRecords();
 }
 
 export const currentSessionHash = () => {

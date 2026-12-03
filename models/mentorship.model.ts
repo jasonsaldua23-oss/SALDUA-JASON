@@ -3,7 +3,7 @@ import { yearsByArea } from "@/lib/matching";
 import { nowIso } from "@/lib/time";
 import { MENTORSHIP_STATUSES, SESSION_MODES, SESSION_STATUSES } from "@/lib/constants";
 import { PERSON_COLUMNS, type IPersonCard } from "./connection.model";
-import { listExperience } from "./experience.model";
+import { listExperienceByUsers } from "./experience.model";
 
 export type MentorshipStatus = keyof typeof MENTORSHIP_STATUSES;
 export type SessionStatus = keyof typeof SESSION_STATUSES;
@@ -34,8 +34,8 @@ export const saveMentorSettings = (userId: number, settings: IMentorSettings) =>
                 about = excluded.about, updated_at = excluded.updated_at
         `, [userId, settings.accepting ? 1 : 0, settings.maxMentees, settings.availability, settings.about, nowIso()]);
         await run("DELETE FROM mentor_topics WHERE user_id = $1", [userId]);
-        for (const topic of settings.topics) {
-            await run("INSERT INTO mentor_topics (user_id, topic) VALUES ($1, $2)", [userId, topic]);
+        for (const topic of Array.from(new Set(settings.topics))) {
+            await run("INSERT INTO mentor_topics (user_id, topic) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, topic]);
         }
     });
 
@@ -55,12 +55,26 @@ export const listMentorCandidates = async (excludeUserId: number): Promise<Mento
         WHERE ms.accepting = 1 AND u.role = 'alumni' AND u.status = 'active' AND u.id <> $1
     `, [excludeUserId]);
     const available = rows.filter((row) => row.activeMentees < row.maxMentees);
-    return Promise.all(available.map(async (row) => {
-        const [topics, exp] = await Promise.all([
-            pluck<string>("SELECT topic FROM mentor_topics WHERE user_id = $1 ORDER BY topic", [row.id]),
-            listExperience(row.id),
-        ]);
-        return { ...row, accepting: true, topics, yearsByArea: yearsByArea(exp) };
+    if (available.length === 0) return [];
+    const ids = available.map((row) => row.id);
+    const [topicRows, expByUser] = await Promise.all([
+        all<{ user_id: number, topic: string }>(
+            "SELECT user_id, topic FROM mentor_topics WHERE user_id = ANY($1::int[]) ORDER BY topic",
+            [ids],
+        ),
+        listExperienceByUsers(ids),
+    ]);
+    const topicsByUser = new Map<number, string[]>();
+    for (const row of topicRows) {
+        const list = topicsByUser.get(row.user_id);
+        if (list) list.push(row.topic);
+        else topicsByUser.set(row.user_id, [row.topic]);
+    }
+    return available.map((row) => ({
+        ...row,
+        accepting: true,
+        topics: topicsByUser.get(row.id) ?? [],
+        yearsByArea: yearsByArea(expByUser.get(row.id) ?? []),
     }));
 }
 
@@ -128,6 +142,8 @@ export const createMentorship = async (menteeId: number, mentorId: number, topic
 
 export const respondToMentorship = (id: number, mentorId: number, accept: boolean, responseMessage: string): Promise<"accepted" | "declined" | "full" | "not_found"> =>
     tx(async () => {
+        // Fix: different requests share one mentor capacity, so lock the mentor before counting.
+        await one("SELECT id FROM users WHERE id = $1 FOR UPDATE", [mentorId]);
         const row = await one("SELECT 1 FROM mentorships WHERE id = $1 AND mentor_id = $2 AND status = 'pending' FOR UPDATE", [id, mentorId]);
         if (!row) return "not_found" as const;
         if (accept) {

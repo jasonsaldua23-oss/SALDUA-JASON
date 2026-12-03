@@ -17,10 +17,12 @@ const getTransport = () => {
     return transport;
 }
 
-export const sendMail = async ({ to, subject, text }: { to: string, subject: string, text: string }) => {
+export const sendMail = async ({ to, subject, text, sensitive = false }: { to: string, subject: string, text: string, sensitive?: boolean }) => {
+    // When real SMTP is configured, never persist raw auth codes or secret one-time links in email_outbox.
+    const storedText = sensitive && smtpConfigured() ? "[Redacted: sensitive sign-in code or account link sent by email]" : text;
     const id = (await scalar<number>(
         "INSERT INTO email_outbox (to_email, subject, body_text) VALUES ($1, $2, $3) RETURNING id",
-        [to, subject, text],
+        [to, subject, storedText],
     ))!;
     if (!smtpConfigured()) return;
 

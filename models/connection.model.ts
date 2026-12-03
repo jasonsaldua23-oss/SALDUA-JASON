@@ -1,4 +1,4 @@
-import { all, one, pluck, run, scalar } from "@/lib/db";
+import { all, isUniqueViolation, one, pluck, run, scalar, tx } from "@/lib/db";
 import { nowIso } from "@/lib/time";
 import type { Role } from "@/lib/constants";
 
@@ -37,29 +37,42 @@ export const connectionState = async (viewerId: number, otherId: number): Promis
     return row.requester_id === viewerId ? { state: "sent", id: row.id } : { state: "received", id: row.id };
 }
 
-export const sendRequest = async (fromId: number, toId: number): Promise<"sent" | "accepted" | "exists"> => {
-    const existing = await findBetween(fromId, toId);
-    if (!existing) {
-        await run("INSERT INTO connections (requester_id, addressee_id) VALUES ($1, $2)", [fromId, toId]);
-        return "sent";
-    }
-    if (existing.status === "pending" && existing.addressee_id === fromId) {
-        await run("UPDATE connections SET status = 'accepted', responded_at = $1 WHERE id = $2", [nowIso(), existing.id]);
-        return "accepted";
-    }
-    return "exists";
-}
+export const sendRequest = (fromId: number, toId: number): Promise<"sent" | "accepted" | "exists"> =>
+    tx(async () => {
+        const existing = await findBetween(fromId, toId);
+        if (!existing) {
+            try {
+                await tx(() => run("INSERT INTO connections (requester_id, addressee_id) VALUES ($1, $2)", [fromId, toId]));
+                return "sent" as const;
+            } catch (error) {
+                if (!isUniqueViolation(error)) throw error;
+                const raced = await findBetween(fromId, toId);
+                if (raced && raced.status === "pending" && raced.addressee_id === fromId) {
+                    const accepted = await run("UPDATE connections SET status = 'accepted', responded_at = $1 WHERE id = $2 AND status = 'pending'", [nowIso(), raced.id]);
+                    if (accepted.changes > 0) return "accepted" as const;
+                }
+                return "exists" as const;
+            }
+        }
+        if (existing.status === "pending" && existing.addressee_id === fromId) {
+            const accepted = await run("UPDATE connections SET status = 'accepted', responded_at = $1 WHERE id = $2 AND status = 'pending'", [nowIso(), existing.id]);
+            if (accepted.changes > 0) return "accepted" as const;
+        }
+        return "exists" as const;
+    });
 
-export const respondToRequest = async (userId: number, connectionId: number, accept: boolean) => {
-    const row = await one<{ requester_id: number }>(
-        "SELECT requester_id FROM connections WHERE id = $1 AND addressee_id = $2 AND status = 'pending'",
-        [connectionId, userId],
-    );
-    if (!row) return undefined;
-    if (accept) await run("UPDATE connections SET status = 'accepted', responded_at = $1 WHERE id = $2", [nowIso(), connectionId]);
-    else await run("DELETE FROM connections WHERE id = $1", [connectionId]);
-    return row.requester_id;
-}
+export const respondToRequest = (userId: number, connectionId: number, accept: boolean) =>
+    tx(async () => {
+        const row = await one<{ requester_id: number }>(
+            "SELECT requester_id FROM connections WHERE id = $1 AND addressee_id = $2 AND status = 'pending' FOR UPDATE",
+            [connectionId, userId],
+        );
+        if (!row) return undefined;
+        const result = accept
+            ? await run("UPDATE connections SET status = 'accepted', responded_at = $1 WHERE id = $2 AND status = 'pending'", [nowIso(), connectionId])
+            : await run("DELETE FROM connections WHERE id = $1 AND status = 'pending'", [connectionId]);
+        return result.changes > 0 ? row.requester_id : undefined;
+    });
 
 export const withdrawRequest = async (userId: number, connectionId: number) =>
     (await run("DELETE FROM connections WHERE id = $1 AND requester_id = $2 AND status = 'pending'", [connectionId, userId])).changes > 0;
@@ -78,7 +91,11 @@ export const listConnectionIds = (userId: number) =>
     `, [userId]);
 
 export const countConnections = async (userId: number) =>
-    (await scalar<number>("SELECT COUNT(*) FROM connections WHERE status = 'accepted' AND (requester_id = $1 OR addressee_id = $1)", [userId])) ?? 0;
+    (await scalar<number>(`
+        SELECT COUNT(*) FROM connections c
+        JOIN users u ON u.id = CASE WHEN c.requester_id = $1 THEN c.addressee_id ELSE c.requester_id END
+        WHERE c.status = 'accepted' AND (c.requester_id = $1 OR c.addressee_id = $1) AND u.status = 'active'
+    `, [userId])) ?? 0;
 
 export const countMutualConnections = async (a: number, b: number) => {
     const [mineList, theirs] = await Promise.all([listConnectionIds(a), listConnectionIds(b)]);
@@ -113,7 +130,10 @@ export const listOutgoingRequests = (userId: number) =>
     `, [userId]);
 
 export const countIncomingRequests = async (userId: number) =>
-    (await scalar<number>("SELECT COUNT(*) FROM connections WHERE addressee_id = $1 AND status = 'pending'", [userId])) ?? 0;
+    (await scalar<number>(`
+        SELECT COUNT(*) FROM connections c JOIN users u ON u.id = c.requester_id
+        WHERE c.addressee_id = $1 AND c.status = 'pending' AND u.status = 'active'
+    `, [userId])) ?? 0;
 
 export type Suggestion = IPersonCard & { reasons: string[], score: number };
 
@@ -188,7 +208,7 @@ export const suggestPeople = async (userId: number, limit = 12): Promise<Suggest
         const sharedSkills = (candidateSkills.get(person.id) ?? []).filter((id) => mySkills.has(id)).length;
         if (sharedSkills) { score += Math.min(3, sharedSkills); reasons.push(`${sharedSkills} shared skill${sharedSkills === 1 ? "" : "s"}`); }
         const sharedInterests = (candidateInterests.get(person.id) ?? []).filter((area) => myInterests.has(area));
-        if (sharedInterests.length) { score += 1; reasons.push(`Interested in ${sharedInterests[0]}`); }
+        if (sharedInterests.length) { score += 1; reasons.push("Similar career goals"); }
         return { ...person, reasons, score };
     }).sort((a, b) => b.score - a.score || a.lastName.localeCompare(b.lastName)).slice(0, limit);
 }

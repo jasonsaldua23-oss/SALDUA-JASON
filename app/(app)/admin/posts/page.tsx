@@ -7,6 +7,8 @@ import Pager from "@/components/admin/Pager";
 import ActionButton from "@/components/forms/ActionButton";
 import { Badge } from "@/components/ui/badge";
 import { setPostHiddenAction } from "@/lib/actions/admin";
+import { requireAdmin } from "@/lib/auth/guards";
+import { parsePage } from "@/lib/forms";
 import { dayLabel } from "@/lib/relative-time";
 import { ADMIN_PAGE_SIZE, listPostsForModeration } from "@/models/admin.model";
 import PageHeader from "@/components/layout/PageHeader";
@@ -14,9 +16,10 @@ import PageHeader from "@/components/layout/PageHeader";
 export const metadata: Metadata = { title: "Posts" };
 
 export default async function AdminPostsPage({ searchParams }: { searchParams: { q?: string, show?: string, page?: string } }) {
+    await requireAdmin();
     const show = (["hidden", "reported"] as const).find((s) => s === searchParams.show) ?? "all";
     const q = searchParams.q?.trim().slice(0, 100) || undefined;
-    const page = Math.max(1, Number(searchParams.page) || 1);
+    const page = parsePage(searchParams.page);
     const rows = await listPostsForModeration({ q, show, page });
     const posts = rows.slice(0, ADMIN_PAGE_SIZE);
 

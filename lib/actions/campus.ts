@@ -7,7 +7,9 @@ import { fieldErrors, formValues, type FormState } from "@/lib/forms";
 import { homePathFor, isPastSignUp } from "@/lib/auth/home";
 import { getCurrentUser, requestMeta } from "@/lib/auth/session";
 import { recordAudit, type AuditAction, type AuditTarget } from "@/lib/audit";
-import type { IUser } from "@/models/user.model";
+import { isCommunityRole } from "@/lib/constants";
+import { appUrl, sendMail } from "@/lib/mail";
+import { findUserById, type IUser } from "@/models/user.model";
 import { readAnswers } from "@/lib/tracer";
 import { announcementSchema, eventSchema } from "@/lib/validation/campus";
 import {
@@ -46,6 +48,7 @@ const allValues = (formData: FormData) => {
 export const saveTracerAction = async (_state: FormState, formData: FormData): Promise<FormState> => {
     const user = await signedIn();
     if (user.role !== "alumni") return { message: "The tracer survey is for graduates." };
+    if (user.status !== "active") return { message: "The tracer survey opens once career services verifies your account." };
     const { answers, errors } = readAnswers(formData);
     if (Object.keys(errors).length) return { errors, values: allValues(formData), message: "Please answer the highlighted questions." };
     const status = await saveTracerResponse(user.id, answers);
@@ -79,7 +82,16 @@ export const saveEventAction = async (id: number | null, _state: FormState, form
     const savedId = await saveEvent(user.id, parsed.data, id ?? undefined);
     if (before && (["startsAt", "endsAt", "location", "linkUrl"] as const).some((key) => before[key] !== parsed.data[key])) {
         for (const userId of await listRsvpUserIds(before.id)) {
-            await notifyUser(userId, { type: "event_changed", actorId: user.id, entityType: "event", entityId: before.id, data: { title: parsed.data.title } });
+            const attendee = await findUserById(userId);
+            if (attendee && !isCommunityRole(attendee.role)) {
+                await sendMail({
+                    to: attendee.email,
+                    subject: `Event updated: ${parsed.data.title}`,
+                    text: `Hi ${attendee.firstName},\n\nThe details for "${parsed.data.title}" changed.\n\nSee the updated event: ${appUrl()}/events#event-${before.id}`,
+                });
+            } else {
+                await notifyUser(userId, { type: "event_changed", actorId: user.id, entityType: "event", entityId: before.id, data: { title: parsed.data.title } });
+            }
         }
     }
     await log(user, "event_saved", { type: "event", id: savedId, label: parsed.data.title }, id ? "Edited" : "Posted");
@@ -92,7 +104,16 @@ export const deleteEventAction = async (id: number, _state: FormState): Promise<
     const event = await getEvent(id);
     if (event && (event.endsAt ?? event.startsAt) > nowIso()) {
         for (const userId of await listRsvpUserIds(id)) {
-            await notifyUser(userId, { type: "event_cancelled", actorId: user.id, entityType: "event", entityId: id, data: { title: event.title } });
+            const attendee = await findUserById(userId);
+            if (attendee && !isCommunityRole(attendee.role)) {
+                await sendMail({
+                    to: attendee.email,
+                    subject: `Event cancelled: ${event.title}`,
+                    text: `Hi ${attendee.firstName},\n\n"${event.title}" was cancelled by career services.\n\nSee upcoming events: ${appUrl()}/events`,
+                });
+            } else {
+                await notifyUser(userId, { type: "event_cancelled", actorId: user.id, entityType: "event", entityId: id, data: { title: event.title } });
+            }
         }
     }
     if (!(await deleteEvent(id))) return { message: "This event was already removed." };

@@ -23,7 +23,8 @@ for (const [address, prefix] of [
 // (IPv4-mapped addresses, ::ffff:0:0/96, are refused in isPublicAddress: as a BlockList rule they would also match
 // every plain IPv4 address)
 for (const [address, prefix] of [
-    ["::", 128], ["::1", 128], ["64:ff9b::", 96], ["100::", 64], ["2001::", 23], ["2001:db8::", 32], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+    ["::", 96], ["::1", 128], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 23], ["2001:db8::", 32],
+    ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
 ] as const) BLOCKED.addSubnet(address, prefix, "ipv6");
 
 // an address on the public internet (anything unparseable counts as not public)
@@ -40,7 +41,7 @@ export const checkPreviewUrl = (raw: string) => {
     try { url = new URL(raw.trim()); } catch { return null; }
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     if (url.username || url.password || url.port) return null;   // URL drops :80 and :443, so any port left is non-standard
-    const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
     if (!host || host === "localhost" || /\.(localhost|local|internal|lan|home|corp)$/.test(host) || !host.includes(".") && !net.isIP(host)) return null;
     if (net.isIP(host) && !isPublicAddress(host)) return null;
     url.hash = "";
@@ -115,6 +116,12 @@ const getOnce = (url: URL, deadline: number, options: FetchOptions) => new Promi
         response.on("close", done);
         response.on("error", () => resolve({}));
     });
+    // Fix: socket inactivity timeouts alone allow a trickling response to run indefinitely.
+    const deadlineTimer = setTimeout(() => {
+        resolve({});
+        request.destroy();
+    }, remaining);
+    request.once("close", () => clearTimeout(deadlineTimer));
     request.on("timeout", () => request.destroy());
     request.on("error", () => resolve({}));
     request.end();

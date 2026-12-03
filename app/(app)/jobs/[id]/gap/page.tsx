@@ -8,6 +8,7 @@ import ResourceLine from "@/components/plans/ResourceLine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { parsePositiveInt } from "@/lib/forms";
 import { matchFor } from "@/lib/jobs";
 import { DEFAULT_WEEKLY_HOURS } from "@/lib/planner";
 import { getViewer } from "@/lib/viewer";
@@ -19,7 +20,9 @@ export const metadata: Metadata = { title: "Skill gap" };
 const points = (gain: number) => (gain < 1 ? "less than 1 point" : `${Math.round(gain)} point${Math.round(gain) === 1 ? "" : "s"}`);
 
 export default async function SkillGapPage({ params }: { params: { id: string } }) {
-    const [viewer, job] = await Promise.all([getViewer(), getJob(Number(params.id) || 0)]);
+    const viewer = await getViewer();
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
     if (!job || job.hiddenAt || viewer.role !== "alumni" || job.posterId === viewer.id) return <NotFoundCard />;
 
     const [match, resourceFor, planId] = await Promise.all([
@@ -27,7 +30,8 @@ export default async function SkillGapPage({ params }: { params: { id: string } 
         reviewedResourceFinder(),
         findPlanForJob(viewer.id, job.id),
     ]);
-    const ifClosed = Math.min(100, Math.round(match.score + match.gaps.reduce((sum, gap) => sum + gap.gain, 0)));
+    const raw = match.parts.reduce((sum, part) => sum + part.points * part.earned, 0);
+    const ifClosed = Math.min(100, Math.round(raw + match.gaps.reduce((sum, gap) => sum + gap.gain, 0)));
 
     return (
         <div className="mx-auto max-w-3xl space-y-4">

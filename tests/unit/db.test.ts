@@ -77,7 +77,7 @@ describe("migrations", () => {
     it("handles concurrent migrations safely via advisory lock", async () => {
         const schema = tempSchema();
         const [a, b] = await Promise.all([migrate(MIGRATIONS_DIR, schema), migrate(MIGRATIONS_DIR, schema)]);
-        expect([...a, ...b]).toEqual(["001_schema.sql"]);
+        expect([...a, ...b].sort()).toEqual(["001_schema.sql", "002_server_only_access.sql", "003_indexes.sql"]);
         const count = await query<{ c: number }>(`SELECT COUNT(*) AS c FROM "${schema}".settings`);
         expect(count.rows[0].c).toBe(1);
     });
@@ -103,5 +103,21 @@ describe("migrations", () => {
         await query(`INSERT INTO "${schema}".audit_log (action) VALUES ('sign_in')`);
         await expect(query(`UPDATE "${schema}".audit_log SET action = 'tampered'`)).rejects.toThrow(/cannot be changed/);
         await expect(query(`DELETE FROM "${schema}".audit_log`)).rejects.toThrow(/cannot be deleted/);
+    });
+
+    // Regression: hosted Supabase defaults must not expose server-managed data through browser roles.
+    it("enables RLS and removes browser-role table privileges", async () => {
+        const schema = tempSchema();
+        await migrate(MIGRATIONS_DIR, schema);
+        const unprotected = await query<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT c.relrowsecurity", [schema],
+        );
+        expect(unprotected.rows[0].n).toBe(0);
+        const grants = await query<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM information_schema.table_privileges WHERE table_schema = $1 AND grantee IN ('anon', 'authenticated')", [schema],
+        );
+        expect(grants.rows[0].n).toBe(0);
+        // The server connection still performs its normal queries.
+        expect((await query(`SELECT * FROM "${schema}".settings`)).rows).toHaveLength(1);
     });
 });

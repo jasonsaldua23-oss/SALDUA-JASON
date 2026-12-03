@@ -6,6 +6,13 @@ export const recordLoginAttempt = async (email: string, ip: string | null, succe
     await run("INSERT INTO login_attempts (email, ip, success) VALUES ($1, $2, $3)", [email.trim().toLowerCase(), ip, success ? 1 : 0]);
 }
 
+export const lockEmail = async (email: string, ip: string | null) => {
+    const normalized = email.trim().toLowerCase();
+    for (let i = 0; i < LOCKOUT_ATTEMPTS; i++) {
+        await run("INSERT INTO login_attempts (email, ip, success) VALUES ($1, $2, 0)", [normalized, ip]);
+    }
+}
+
 // When the email has LOCKOUT_ATTEMPTS failures inside the window (and no success since), returns when the lock ends.
 export const lockedUntil = async (email: string) => {
     const failures = await pluck<string>(`

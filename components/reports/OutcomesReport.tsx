@@ -4,7 +4,8 @@ import { inputClass } from "@/components/forms/FormField";
 import Bars from "@/components/reports/Bars";
 import { Button } from "@/components/ui/button";
 import {
-    MIN_GROUP, employmentReport, masked, percentOf, priorityGaps, statusDistribution, distribution, type EmploymentGroup,
+    MIN_GROUP, employmentReport, masked, percentOf, priorityGaps, secondarySuppressedIndexes, statusDistribution,
+    suppressDistribution, distribution, type EmploymentGroup,
 } from "@/lib/outcomes";
 import { tracerCoverage } from "@/models/campus.model";
 import { applicationActivity, listVerifiedGraduates, outcomePrograms, planActivity } from "@/models/outcomes.model";
@@ -34,38 +35,46 @@ const Section = ({ id, title, description, children, actions }: {
     </section>
 );
 
-// employment rates per group; a group with fewer than MIN_GROUP answers shows no rates
-const EmploymentTable = ({ caption, groupLabel, groups }: { caption: string, groupLabel: string, groups: EmploymentGroup[] }) => (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
-        <table className="w-full min-w-[28rem] text-sm">
-            <caption className="sr-only">{caption}</caption>
-            <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                    <th scope="col" className="py-2 pr-3 font-medium">{groupLabel}</th>
-                    <th scope="col" className="py-2 pr-3 text-right font-medium">Graduates</th>
-                    <th scope="col" className="py-2 pr-3 text-right font-medium">Employed</th>
-                    <th scope="col" className="py-2 text-right font-medium">In a related field</th>
-                </tr>
-            </thead>
-            <tbody className="divide-y">
-                {groups.map((group) => (
-                    <tr key={group.label}>
-                        <th scope="row" className="py-2 pr-3 text-left font-normal">{group.label}</th>
-                        <td className="tabular py-2 pr-3 text-right">{shown(group.graduates)}</td>
-                        {group.hidden ? (
-                            <td colSpan={2} className="py-2 text-right text-xs text-muted-foreground">Hidden: fewer than {MIN_GROUP} answered</td>
-                        ) : (
-                            <>
-                                <td className="tabular py-2 pr-3 text-right">{percentOf(group.employed, group.answered)}%</td>
-                                <td className="tabular py-2 text-right">{percentOf(group.related, group.answered)}%</td>
-                            </>
-                        )}
+// employment rates per group; a group with fewer than MIN_GROUP answers shows no rates, and secondary suppression protects a single small group
+const EmploymentTable = ({ caption, groupLabel, groups }: { caption: string, groupLabel: string, groups: EmploymentGroup[] }) => {
+    const secondaryGrad = secondarySuppressedIndexes(groups, (group) => group.graduates > 0 && group.graduates < MIN_GROUP, (group) => group.graduates);
+    const secondaryRates = secondarySuppressedIndexes(groups, (group) => group.answered > 0 && group.answered < MIN_GROUP, (group) => group.answered);
+    return (
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
+            <table className="w-full min-w-[28rem] text-sm">
+                <caption className="sr-only">{caption}</caption>
+                <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th scope="col" className="py-2 pr-3 font-medium">{groupLabel}</th>
+                        <th scope="col" className="py-2 pr-3 text-right font-medium">Graduates</th>
+                        <th scope="col" className="py-2 pr-3 text-right font-medium">Employed</th>
+                        <th scope="col" className="py-2 text-right font-medium">In a related field</th>
                     </tr>
-                ))}
-            </tbody>
-        </table>
-    </div>
-);
+                </thead>
+                <tbody className="divide-y">
+                    {groups.map((group, index) => (
+                        <tr key={group.label}>
+                            <th scope="row" className="py-2 pr-3 text-left font-normal">{group.label}</th>
+                            <td className="tabular py-2 pr-3 text-right">
+                                {secondaryGrad.has(index) ? "hidden for privacy" : shown(group.graduates)}
+                            </td>
+                            {group.hidden ? (
+                                <td colSpan={2} className="py-2 text-right text-xs text-muted-foreground">Hidden: fewer than {MIN_GROUP} answered</td>
+                            ) : secondaryRates.has(index) ? (
+                                <td colSpan={2} className="py-2 text-right text-xs text-muted-foreground">Hidden to protect a small group</td>
+                            ) : (
+                                <>
+                                    <td className="tabular py-2 pr-3 text-right">{percentOf(group.employed, group.answered)}%</td>
+                                    <td className="tabular py-2 text-right">{percentOf(group.related, group.answered)}%</td>
+                                </>
+                            )}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+};
 
 // Graduate outcomes: employment by batch and program, distributions, the most common priority gaps, and activity.
 // Shown to career services (/admin/outcomes) and faculty (/outcomes); totals only, small groups hidden.
@@ -78,6 +87,8 @@ const OutcomesReport = async ({ program: requested, tracerHref, extra }: { progr
     const employment = employmentReport(graduates);
     const top = gaps.rows[0]?.graduates ?? 1;
     const overall = employment.overall;
+    const tracerHidden = (coverage.responded > 0 && coverage.responded < MIN_GROUP) || (coverage.alumni > 0 && coverage.alumni < MIN_GROUP);
+    const secondaryAppStatus = secondarySuppressedIndexes(applications.byStatus, (row) => row.n > 0 && row.n < MIN_GROUP, (row) => row.n);
 
     return (
         <div className="space-y-4">
@@ -98,11 +109,12 @@ const OutcomesReport = async ({ program: requested, tracerHref, extra }: { progr
             </section>
 
             <ul aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Tile label="Verified graduates" value={graduates.length} />
+                <Tile label="Verified graduates" value={shown(graduates.length)} />
                 <Tile label="Employed" value={overall.hidden ? "–" : `${percentOf(overall.employed, overall.answered)}%`}
                     hint={overall.hidden ? `Shown from ${MIN_GROUP} answers` : `of ${overall.answered} with an employment status; includes self-employed`} />
                 <Tile label="Employed in a field related to their degree" value={overall.hidden ? "–" : `${percentOf(overall.related, overall.answered)}%`} />
-                <Tile label="Tracer survey response rate" value={`${percentOf(coverage.responded, coverage.alumni)}%`} hint={`${coverage.responded} of ${coverage.alumni}`} />
+                <Tile label="Tracer survey response rate" value={tracerHidden ? "–" : `${percentOf(coverage.responded, coverage.alumni)}%`}
+                    hint={tracerHidden ? `Shown from ${MIN_GROUP} responses` : `${shown(coverage.responded)} of ${shown(coverage.alumni)}`} />
             </ul>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -116,10 +128,10 @@ const OutcomesReport = async ({ program: requested, tracerHref, extra }: { progr
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Section id="status" title="Employment status">
-                    <Bars rows={statusDistribution(graduates)} total={graduates.length} minGroup={MIN_GROUP} />
+                    <Bars rows={suppressDistribution(statusDistribution(graduates))} total={graduates.length} minGroup={MIN_GROUP} />
                 </Section>
                 <Section id="programs" title="Graduates by degree program">
-                    <Bars rows={distribution(graduates, (row) => row.program ?? "Program not given")} total={graduates.length} minGroup={MIN_GROUP} />
+                    <Bars rows={suppressDistribution(distribution(graduates, (row) => row.program ?? "Program not given"))} total={graduates.length} minGroup={MIN_GROUP} />
                 </Section>
             </div>
 
@@ -184,18 +196,21 @@ const OutcomesReport = async ({ program: requested, tracerHref, extra }: { progr
                 <Section id="development" title="Development plans" description="Graduates turn a job's gaps into steps with target dates.">
                     <dl className="divide-y text-sm">
                         <div className="flex justify-between gap-4 py-2"><dt>Graduates with a plan</dt><dd className="tabular font-medium">{shown(plans.graduates)}</dd></div>
-                        <div className="flex justify-between gap-4 py-2"><dt>Steps done</dt><dd className="tabular font-medium">{plans.done}</dd></div>
-                        <div className="flex justify-between gap-4 py-2"><dt>Steps in progress</dt><dd className="tabular font-medium">{plans.doing}</dd></div>
-                        <div className="flex justify-between gap-4 py-2"><dt>Steps not started</dt><dd className="tabular font-medium">{plans.todo}</dd></div>
-                        <div className="flex justify-between gap-4 py-2"><dt>Steps skipped</dt><dd className="tabular font-medium">{plans.skipped}</dd></div>
+                        <div className="flex justify-between gap-4 py-2"><dt>Steps done</dt><dd className="tabular font-medium">{shown(plans.done)}</dd></div>
+                        <div className="flex justify-between gap-4 py-2"><dt>Steps in progress</dt><dd className="tabular font-medium">{shown(plans.doing)}</dd></div>
+                        <div className="flex justify-between gap-4 py-2"><dt>Steps not started</dt><dd className="tabular font-medium">{shown(plans.todo)}</dd></div>
+                        <div className="flex justify-between gap-4 py-2"><dt>Steps skipped</dt><dd className="tabular font-medium">{shown(plans.skipped)}</dd></div>
                     </dl>
                 </Section>
                 <Section id="applications" title="Applications through Skillbridge" description="Withdrawn applications are left out.">
                     <dl className="divide-y text-sm">
-                        <div className="flex justify-between gap-4 py-2"><dt>Applications</dt><dd className="tabular font-medium">{applications.total}</dd></div>
+                        <div className="flex justify-between gap-4 py-2"><dt>Applications</dt><dd className="tabular font-medium">{shown(applications.total)}</dd></div>
                         <div className="flex justify-between gap-4 py-2"><dt>Graduates who applied</dt><dd className="tabular font-medium">{shown(applications.graduates)}</dd></div>
-                        {applications.byStatus.map((row) => (
-                            <div key={row.status} className="flex justify-between gap-4 py-2"><dt>{row.label}</dt><dd className="tabular font-medium">{shown(row.n)}</dd></div>
+                        {applications.byStatus.map((row, index) => (
+                            <div key={row.status} className="flex justify-between gap-4 py-2">
+                                <dt>{row.label}</dt>
+                                <dd className="tabular font-medium">{secondaryAppStatus.has(index) ? "hidden for privacy" : shown(row.n)}</dd>
+                            </div>
                         ))}
                     </dl>
                 </Section>

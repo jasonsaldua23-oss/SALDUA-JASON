@@ -10,10 +10,11 @@ import { inputClass } from "@/components/forms/FormField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { resendStaffLinkAction, setSuspendedAction } from "@/lib/actions/admin";
+import { requireAdmin } from "@/lib/auth/guards";
 import { isWaitingForPassword } from "@/lib/auth/service";
 import { ROLES, ROLE_LABELS, isCommunityRole, type Role } from "@/lib/constants";
+import { parsePage } from "@/lib/forms";
 import { dayLabel } from "@/lib/relative-time";
-import { getViewer } from "@/lib/viewer";
 import { rolesAvailableTo, searchUsers } from "@/models/admin.model";
 import type { UserStatus } from "@/models/user.model";
 
@@ -25,11 +26,11 @@ const STATUSES: Record<UserStatus, string> = {
 };
 
 export default async function AdminUsersPage({ searchParams }: { searchParams: { q?: string, role?: string, status?: string, page?: string } }) {
-    const viewer = await getViewer();
+    const viewer = await requireAdmin();
     const role = ROLES.find((r) => r === searchParams.role) as Role | undefined;
     const status = (Object.keys(STATUSES) as UserStatus[]).find((s) => s === searchParams.status);
     const q = searchParams.q?.trim().slice(0, 100) || undefined;
-    const { users, total, page, pageCount } = await searchUsers({ q, role, status, page: Number(searchParams.page) || 1 });
+    const { users, total, page, pageCount } = await searchUsers({ q, role, status, page: parsePage(searchParams.page) });
     const availableByUser = new Map<number, Role[]>(
         await Promise.all(users
             .filter((u) => u.id !== viewer.id && isCommunityRole(u.role))

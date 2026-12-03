@@ -1,9 +1,9 @@
 // Months are stored as "YYYY-MM" (what <input type="month"> gives).
+import { manilaToday } from "@/lib/personal";
 
 export const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export const currentMonth = (now = new Date()) =>
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+export const currentMonth = (now = new Date()) => manilaToday(now).slice(0, 7);
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

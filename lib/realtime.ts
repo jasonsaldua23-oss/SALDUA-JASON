@@ -21,6 +21,8 @@ export const publish = (userId: number, event: RealtimeEvent) => {
     bus.emit(`user:${userId}`, event);
 }
 
+export const subscriberCount = (userId: number) => bus.listenerCount(`user:${userId}`);
+
 export const subscribe = (userId: number, listener: (event: RealtimeEvent) => void) => {
     bus.on(`user:${userId}`, listener);
     return () => { bus.off(`user:${userId}`, listener); };

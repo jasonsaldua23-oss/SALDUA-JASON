@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cancelMentorshipRequestAction, endMentorshipAction, setSessionStatusAction } from "@/lib/actions/mentorship";
 import { MENTORSHIP_STATUSES, SESSION_MODES, SESSION_STATUSES } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
 import { fullDateTime, timeAgo } from "@/lib/relative-time";
 import { isoToManilaInput, nowIso } from "@/lib/time";
 import { getViewer } from "@/lib/viewer";
@@ -18,8 +19,10 @@ import { getMentorship, listSessions } from "@/models/mentorship.model";
 export const metadata: Metadata = { title: "Mentorship" };
 
 export default async function MentorshipDetailPage({ params }: { params: { id: string } }) {
-    const [viewer, mentorship] = await Promise.all([getViewer(), getMentorship(Number(params.id) || 0)]);
-    if (!mentorship || (mentorship.menteeId !== viewer.id && mentorship.mentorId !== viewer.id)) return <NotFoundCard />;
+    const viewer = await getViewer();
+    const id = parsePositiveInt(params.id);
+    const mentorship = id ? await getMentorship(id) : undefined;
+    if (!mentorship || viewer.role !== "alumni" || (mentorship.menteeId !== viewer.id && mentorship.mentorId !== viewer.id)) return <NotFoundCard />;
 
     const iAmMentor = mentorship.mentorId === viewer.id;
     const other = iAmMentor ? mentorship.mentee : mentorship.mentor;

@@ -7,6 +7,7 @@ import EmptyState from "@/components/EmptyState";
 import RequestMentorForm from "@/components/mentorship/RequestMentorForm";
 import PersonCard from "@/components/network/PersonCard";
 import { Card } from "@/components/ui/card";
+import { parsePositiveInt } from "@/lib/forms";
 import { getViewer } from "@/lib/viewer";
 import { countActiveMentees, findActiveAlumniCard, findOpenMentorship, getMentorSettings } from "@/models/mentorship.model";
 import { getCareerPreferences } from "@/models/profile.model";
@@ -16,7 +17,8 @@ export const metadata: Metadata = { title: "Ask a mentor" };
 export default async function RequestMentorPage({ params, searchParams }: { params: { mentorId: string }, searchParams: { topic?: string } }) {
     const viewer = await getViewer();
     if (viewer.role !== "alumni") return <NotFoundCard />;
-    const mentor = await findActiveAlumniCard(Number(params.mentorId) || 0);
+    const mentorId = parsePositiveInt(params.mentorId);
+    const mentor = mentorId ? await findActiveAlumniCard(mentorId) : undefined;
     const settings = mentor ? await getMentorSettings(mentor.id) : undefined;
     if (!mentor || !settings || mentor.id === viewer.id) return <NotFoundCard />;
     const open = await findOpenMentorship(viewer.id, mentor.id);

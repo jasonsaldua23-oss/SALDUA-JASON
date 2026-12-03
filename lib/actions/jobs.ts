@@ -55,6 +55,8 @@ export const saveJobAction = async (jobId: number | null, _state: FormState, for
 
 export const setJobStatusAction = async (jobId: number, status: "open" | "closed", _state: FormState): Promise<FormState> => {
     const user = await signedIn();
+    if (user.status !== "active") return NOT_VERIFIED;
+    if (user.role !== "employer") return { message: "Only employers can manage job postings." };
     if (status !== "open" && status !== "closed") return { message: "Unknown job status." };
     if (!(await setJobStatus(jobId, user.id, status))) return { message: "You can only change jobs you posted." };
     refresh();
@@ -84,7 +86,10 @@ export const applyAction = async (jobId: number, _state: FormState, formData: Fo
     if (!parsed.success) return { errors: fieldErrors(parsed.error), values: formValues(formData) };
 
     const match = await matchFor(user.id, job);
-    await saveApplication(job.id, user.id, parsed.data.note, await buildSnapshot(user, match));
+    // Fix: repeated clicks cannot overwrite an active application or send duplicate alerts.
+    if (!(await saveApplication(job.id, user.id, parsed.data.note, await buildSnapshot(user, match)))) {
+        return { message: "You already have an active application for this job." };
+    }
     await notifyUser(job.posterId, { type: "application_received", actorId: user.id, entityType: "job", entityId: job.id, data: { title: job.title } });
     const poster = await findUserById(job.posterId);
     if (poster) {
@@ -110,7 +115,7 @@ export const setApplicationStatusAction = async (applicationId: number, _state: 
     const application = await findApplicationById(applicationId);
     const job = application ? await getJob(application.jobId) : undefined;
     if (!application || !job || application.withdrawnAt) return { message: "This application is no longer active." };
-    if (job.posterId !== user.id && user.role !== "admin") return { message: "Only the person who posted the job can update applicants." };
+    if (job.posterId !== user.id && !(user.role === "admin" && user.status === "active")) return { message: "Only the person who posted the job can update applicants." };
 
     const parsed = applicationStatusSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { errors: fieldErrors(parsed.error), values: formValues(formData) };

@@ -5,7 +5,7 @@ import { EMPLOYMENT_STATUSES } from "@/lib/constants";
 import { toCsv } from "@/lib/csv";
 import { TOP_GAPS, buildGapReport, jobsInScope, type GapType } from "@/lib/gap-report";
 import { MIN_GROUP } from "@/lib/tracer";
-import { listOpenJobs, loadCandidate, loadMatchWeights, requirementsOf } from "@/models/job.model";
+import { listOpenJobs, loadCandidates, loadMatchWeights, requirementsOf } from "@/models/job.model";
 import { listVerifiedGraduates, type GraduateRow } from "@/models/outcomes.model";
 
 export { MIN_GROUP };
@@ -69,6 +69,41 @@ export const distribution = (rows: GraduateRow[], key: (row: GraduateRow) => str
 export const statusDistribution = (rows: GraduateRow[]) =>
     distribution(rows, (row) => row.employmentStatus ?? "Not answered yet", [...EMPLOYMENT_STATUSES, "Not answered yet"]);
 
+// Complementary (secondary) suppression: when a breakdown has exactly one small (0 < count < MIN_GROUP) group,
+// subtracting every other visible group from the total would reveal that small group's exact count.
+// Returns the indices of rows that must also be suppressed to prevent subtraction disclosure.
+export const secondarySuppressedIndexes = <T>(
+    rows: readonly T[],
+    isPrimaryHidden: (row: T) => boolean,
+    countOf: (row: T) => number,
+): Set<number> => {
+    const primaryHidden: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+        if (isPrimaryHidden(rows[i])) primaryHidden.push(i);
+    }
+    if (primaryHidden.length !== 1) return new Set();
+    let smallestIndex = -1;
+    let smallestCount = Infinity;
+    for (let i = 0; i < rows.length; i++) {
+        if (i === primaryHidden[0]) continue;
+        const count = countOf(rows[i]);
+        if (count > 0 && count < smallestCount) {
+            smallestCount = count;
+            smallestIndex = i;
+        }
+    }
+    return smallestIndex === -1 ? new Set() : new Set([smallestIndex]);
+};
+
+export const suppressDistribution = (rows: readonly { label: string, count: number | null }[]) => {
+    const secondary = secondarySuppressedIndexes(rows, (row) => row.count === null, (row) => row.count ?? 0);
+    return rows.map((row, index) => (
+        secondary.has(index)
+            ? { label: row.label, count: null, suppressedLabel: "hidden for privacy" }
+            : row
+    ));
+};
+
 // ---------- most common priority gaps ----------
 
 export type PriorityGap = { key: string, label: string, type: GapType, graduates: number };
@@ -84,10 +119,12 @@ export const priorityGaps = async (program?: string) => {
         listVerifiedGraduates(program),
     ]);
     const open = openJobs.map((job) => ({ job, title: job.title, requirements: requirementsOf(job) }));
+    const candidates = await loadCandidates(graduates.map((graduate) => graduate.id));
     const counts = new Map<string, PriorityGap>();
     let compared = 0;
     for (const graduate of graduates) {
-        const candidate = await loadCandidate(graduate.id);
+        const candidate = candidates.get(graduate.id);
+        if (!candidate) continue;
         const report = buildGapReport(candidate, jobsInScope(candidate, open, weights), weights);
         if (report.jobs.length === 0) continue;
         compared++;

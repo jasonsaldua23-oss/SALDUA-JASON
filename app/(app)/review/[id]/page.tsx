@@ -3,6 +3,7 @@ import Link from "next/link";
 import NotFoundCard from "@/components/layout/NotFoundCard";
 import { ArrowLeft } from "lucide-react";
 import RatingForm from "@/components/evaluation/RatingForm";
+import { parsePositiveInt } from "@/lib/forms";
 import { getViewer } from "@/lib/viewer";
 import { getCaseForReview, listReviewerRatings } from "@/models/evaluation.model";
 
@@ -21,7 +22,8 @@ const list = (items: string[], none: string) => (items.length ? items.join(", ")
 export default async function ReviewCasePage({ params }: { params: { id: string } }) {
     const viewer = await getViewer();
     if (viewer.role !== "reviewer") return <NotFoundCard />;
-    const found = await getCaseForReview(Number(params.id) || 0);
+    const id = parsePositiveInt(params.id);
+    const found = id ? await getCaseForReview(id) : undefined;
     if (!found) return <NotFoundCard />;
     const { profile } = found;
     const saved = Object.fromEntries(await listReviewerRatings(found.id, viewer.id));

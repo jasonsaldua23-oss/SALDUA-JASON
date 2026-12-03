@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { FileCheck2, Flag, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/guards";
 import { adminStats, employmentBreakdown } from "@/models/admin.model";
 import { countPendingEvidence } from "@/models/evidence.model";
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: "Admin" };
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
 export default async function AdminOverviewPage() {
+    await requireAdmin();
     const [stats, employment, proofs] = await Promise.all([adminStats(), employmentBreakdown(), countPendingEvidence()]);
     const alumniTotal = employment.reduce((sum, row) => sum + row.n, 0);
 

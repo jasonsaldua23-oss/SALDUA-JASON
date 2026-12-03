@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Bookmark } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/layout/PageHeader";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Saved jobs" };
 
 export default async function SavedJobsPage() {
     const viewer = await getViewer();
+    if (viewer.role !== "alumni") notFound();
     // jobs hidden by career services drop out of the list
     const savedIds = await listSavedJobIds(viewer.id);
     const jobs = (await getJobs(savedIds)).filter((job) => !job.hiddenAt || job.posterId === viewer.id);

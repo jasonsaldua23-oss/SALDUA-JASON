@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { BadgeCheck, Clock, Newspaper, PenLine } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import UserAvatar from "@/components/UserAvatar";
@@ -9,8 +10,9 @@ import PostComposer from "@/components/feed/PostComposer";
 import RoleSidePanel from "@/components/feed/RoleSidePanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ROLE_LABELS } from "@/lib/constants";
+import { ROLE_LABELS, isCommunityRole } from "@/lib/constants";
 import { getFeed } from "@/lib/feed";
+import { parsePositiveInt } from "@/lib/forms";
 import { getViewerOrGuest } from "@/lib/viewer";
 import { listConnectionIds } from "@/models/connection.model";
 
@@ -42,7 +44,8 @@ const GuestCard = () => (
 
 export default async function FeedPage({ searchParams }: { searchParams: { show?: string } }) {
     const viewer = await getViewerOrGuest();
-    const limit = Math.min(200, Math.max(PAGE_SIZE, Number(searchParams.show) || PAGE_SIZE));
+    if (viewer && !isCommunityRole(viewer.role)) notFound();
+    const limit = Math.min(200, Math.max(PAGE_SIZE, parsePositiveInt(searchParams.show) ?? PAGE_SIZE));
     // guests get the general ranking (recency, career services, engagement) without anything personal
     const connectionIds = viewer ? await listConnectionIds(viewer.id) : [];
     const { posts, hasMore } = await getFeed(viewer ?? { id: 0 }, new Set(connectionIds), limit);

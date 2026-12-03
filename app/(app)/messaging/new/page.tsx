@@ -7,7 +7,9 @@ import ChatHeader from "@/components/messaging/ChatHeader";
 import MessageComposer from "@/components/messaging/MessageComposer";
 import MessageThread from "@/components/messaging/MessageThread";
 import { startConversationAction } from "@/lib/actions/messaging";
+import { isCommunityRole } from "@/lib/constants";
 import { fileUrl } from "@/lib/files";
+import { parsePositiveInt } from "@/lib/forms";
 import { canMessage } from "@/lib/messaging-rules";
 import { getViewer } from "@/lib/viewer";
 import { findDirectConversation } from "@/models/message.model";
@@ -18,8 +20,11 @@ export const metadata: Metadata = { title: "New message" };
 
 // /messaging/new?to=<id>: opens the existing conversation, or a blank one that starts with your first message
 export default async function NewMessagePage({ searchParams }: { searchParams: { to?: string } }) {
-    const [viewer, recipient] = await Promise.all([getViewer(), findUserById(Number(searchParams.to) || 0)]);
-    if (!recipient || recipient.id === viewer.id) return <NotFoundCard />;
+    const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) return <NotFoundCard />;
+    const toId = parsePositiveInt(searchParams.to);
+    const recipient = toId ? await findUserById(toId) : undefined;
+    if (!recipient || recipient.id === viewer.id || !isCommunityRole(recipient.role) || recipient.status !== "active") return <NotFoundCard />;
 
     const existing = await findDirectConversation(viewer.id, recipient.id);
     if (existing) redirect(`/messaging/${existing}`);

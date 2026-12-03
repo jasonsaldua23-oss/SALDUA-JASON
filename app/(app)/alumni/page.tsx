@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { SearchX } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { inputClass } from "@/components/forms/FormField";
@@ -7,7 +8,8 @@ import ConnectButton from "@/components/network/ConnectButton";
 import PersonCard from "@/components/network/PersonCard";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { CAREER_AREAS } from "@/lib/constants";
+import { CAREER_AREAS, isCommunityRole } from "@/lib/constants";
+import { parsePage, parsePositiveInt } from "@/lib/forms";
 import { getViewer } from "@/lib/viewer";
 import { connectionState } from "@/models/connection.model";
 import { directoryBatches, directoryPrograms, searchAlumni } from "@/models/directory.model";
@@ -19,15 +21,17 @@ type Params = { q?: string, batch?: string, spec?: string, area?: string, compan
 const pick = (value: string | undefined, allowed: readonly string[]) => (value && allowed.includes(value) ? value : undefined);
 
 export default async function AlumniDirectoryPage({ searchParams }: { searchParams: Params }) {
-    const [viewer, programs, batches] = await Promise.all([getViewer(), directoryPrograms(), directoryBatches()]);
+    const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) notFound();
+    const [programs, batches] = await Promise.all([directoryPrograms(), directoryBatches()]);
     const filters = {
         q: searchParams.q?.trim().slice(0, 100) || undefined,
-        gradYear: Number(searchParams.batch) || undefined,
+        gradYear: parsePositiveInt(searchParams.batch) ?? undefined,
         program: pick(searchParams.spec, programs),
         area: pick(searchParams.area, CAREER_AREAS),
         company: searchParams.company?.trim().slice(0, 100) || undefined,
         location: searchParams.location?.trim().slice(0, 100) || undefined,
-        page: Math.max(1, Number(searchParams.page) || 1),
+        page: parsePage(searchParams.page),
     };
     const { people, total, page, pageCount } = await searchAlumni(filters);
     const connections = viewer.role === "alumni"

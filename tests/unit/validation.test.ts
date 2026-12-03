@@ -3,6 +3,11 @@ import { safeNextPath } from "@/lib/forms";
 import { alumniDetailsSchema, employerDetailsSchema, passwordSchema, signupSchema } from "@/lib/validation/auth";
 
 describe("password rules", () => {
+    // Regression: bcrypt truncates UTF-8 bytes, not JavaScript characters.
+    it("rejects passwords exceeding bcrypt's 72-byte limit", () => {
+        expect(passwordSchema.safeParse("A1" + "é".repeat(36)).success).toBe(false);
+        expect(passwordSchema.safeParse("A1" + "é".repeat(35)).success).toBe(true);
+    });
     it.each([
         ["short1", "Use at least 10 characters."],
         ["onlyletterslong", "Include at least one number."],

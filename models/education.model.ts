@@ -16,7 +16,7 @@ export const listEducation = (userId: number) =>
     all<IEducation>(`
         SELECT id, school, degree, field, start_year AS "startYear", end_year AS "endYear", description
         FROM education WHERE user_id = $1
-        ORDER BY COALESCE(end_year, 9999) DESC, start_year DESC, id DESC
+        ORDER BY COALESCE(end_year, 9999) DESC, start_year DESC NULLS LAST, id DESC
     `, [userId]);
 
 export const saveEducation = async (userId: number, input: EducationInput, id?: number) => {

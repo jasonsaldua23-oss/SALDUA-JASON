@@ -3,6 +3,7 @@ import { MIN_GROUP } from "@/lib/outcomes";
 import { countCompletedEvaluations, countRecruited, feedbackSummary, listConsentedCheckAnswers } from "@/models/evaluation.model";
 
 const pct = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)}%`);
+const maskedCount = (n: number) => (n > 0 && n < MIN_GROUP ? `< ${MIN_GROUP}` : String(n));
 
 // What graduates taking part in the evaluation said (objective 7), for the outcome reports. Consenting graduates only;
 // nothing is shown until at least MIN_GROUP of them have answered.
@@ -21,21 +22,23 @@ const EvaluationSummary = async () => {
             <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-md bg-muted p-3">
                     <dt className="text-xs text-muted-foreground">Graduates taking part (target {TARGETS.recruitment})</dt>
-                    <dd className="tabular text-2xl font-bold">{recruited}</dd>
+                    <dd className="tabular text-2xl font-bold">{maskedCount(recruited)}</dd>
                 </div>
                 <div className="rounded-md bg-muted p-3">
                     <dt className="text-xs text-muted-foreground">Evaluations completed (target {TARGETS.evaluations})</dt>
-                    <dd className="tabular text-2xl font-bold">{completed}</dd>
+                    <dd className="tabular text-2xl font-bold">{maskedCount(completed)}</dd>
                 </div>
                 <div className="rounded-md bg-muted p-3">
                     <dt className="text-xs text-muted-foreground">Read their first explanation correctly (target {pct(TARGETS.understanding)})</dt>
                     <dd className="tabular text-2xl font-bold">{understanding.people >= MIN_GROUP ? pct(understanding.rate) : "–"}</dd>
                     <dd className="text-xs text-muted-foreground">
-                        {understanding.people >= MIN_GROUP ? `${understanding.right} of ${understanding.people} graduates` : `Shown from ${MIN_GROUP} graduates (${understanding.people} so far)`}
+                        {understanding.people >= MIN_GROUP ? `${understanding.right} of ${understanding.people} graduates` : `Shown once at least ${MIN_GROUP} graduates answer`}
                     </dd>
                 </div>
             </dl>
-            <h3 className="mt-5 text-sm font-semibold">Questionnaire ({feedback.n} answer{feedback.n === 1 ? "" : "s"})</h3>
+            <h3 className="mt-5 text-sm font-semibold">
+                Questionnaire {feedback.n >= MIN_GROUP ? `(${feedback.n} answers)` : ""}
+            </h3>
             {feedback.n < MIN_GROUP ? (
                 <p className="mt-1 text-sm text-muted-foreground">Averages appear once at least {MIN_GROUP} graduates have answered.</p>
             ) : (

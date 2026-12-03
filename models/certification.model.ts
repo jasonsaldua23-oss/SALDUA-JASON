@@ -66,5 +66,13 @@ export const saveCertification = (userId: number, input: CertificationInput, id?
 export const credentialOf = (userId: number, id: number) =>
     scalar<number>("SELECT credential_id FROM certifications WHERE id = $1 AND user_id = $2", [id, userId]);
 
+export const findCertification = (userId: number, id: number) =>
+    one<ICertification>(`
+        SELECT c.id, c.credential_id AS "credentialId", cr.name, c.issuer, c.issued_month AS "issuedMonth",
+               c.expires_month AS "expiresMonth", c.credential_ref AS "credentialRef", c.url
+        FROM certifications c JOIN credentials cr ON cr.id = c.credential_id
+        WHERE c.id = $1 AND c.user_id = $2
+    `, [id, userId]);
+
 export const deleteCertification = async (userId: number, id: number) =>
     (await run("DELETE FROM certifications WHERE id = $1 AND user_id = $2", [id, userId])).changes > 0;

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Route } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/layout/PageHeader";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Development plans" };
 
 export default async function PlansPage() {
     const viewer = await getViewer();
+    if (viewer.role !== "alumni") notFound();
     const plans = await listPlans(viewer.id);
 
     return (

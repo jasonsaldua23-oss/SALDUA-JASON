@@ -6,12 +6,11 @@ import {
     LIST_SIZE, MIN_JOBS, MIN_PROFILE, MIN_SKILLS, rankByBaseline, requirementText, shuffle,
     type CaseForResults, type CaseProfile, type PoolJob, type Rating,
 } from "@/lib/evaluation";
-import { compareMatches, scoreMatch } from "@/lib/matching";
-import type { MatchStatus } from "@/lib/matching";
+import { compareMatches, scoreMatch, type CandidateProfile, type MatchStatus } from "@/lib/matching";
 import { profileStrength } from "@/lib/profile-strength";
-import { nowIso } from "@/lib/time";
+import { manilaToday, nowIso } from "@/lib/time";
 import { listCertifications } from "./certification.model";
-import { listOpenJobs, loadCandidate, loadMatchWeights, requirementsOf } from "./job.model";
+import { listOpenJobs, loadCandidate, loadCandidates, loadMatchWeights, requirementsOf } from "./job.model";
 import { getFullProfile } from "./profile.model";
 import { listUserSkills } from "./skill.model";
 
@@ -126,9 +125,9 @@ export const listEligibleGraduates = async () => {
 
 const cryptoRandom = () => randomBytes(4).readUInt32LE() / 2 ** 32;
 
-const caseProfile = async (userId: number): Promise<CaseProfile> => {
+const caseProfile = async (userId: number, preloaded?: CandidateProfile): Promise<CaseProfile> => {
     const [candidate, details, skills, certifications] = await Promise.all([
-        loadCandidate(userId),
+        preloaded ? Promise.resolve(preloaded) : loadCandidate(userId),
         one<{ program: string | null, gradYear: number | null, employmentStatus: string | null, noExperience: number }>(
             'SELECT program, grad_year AS "gradYear", employment_status AS "employmentStatus", no_experience AS "noExperience" FROM profiles WHERE user_id = $1',
             [userId],
@@ -160,10 +159,13 @@ export const createCases = async (adminId: number, random: () => number = crypto
     ]);
     const entries = open.map((job) => ({ id: job.id, title: job.title, job, requirements: requirementsOf(job) }));
     const existing = new Set(existingIds);
-    let created = 0, skipped = 0;
-    for (const userId of eligibleIds) {
-        if (existing.has(userId)) { skipped++; continue; }
-        const [candidate, profile] = await Promise.all([loadCandidate(userId), caseProfile(userId)]);
+    const toCreate = eligibleIds.filter((id) => !existing.has(id));
+    const skipped = eligibleIds.length - toCreate.length;
+    const candidates = await loadCandidates(toCreate);
+    let created = 0;
+    for (const userId of toCreate) {
+        const candidate = candidates.get(userId)!;
+        const profile = await caseProfile(userId, candidate);
         const ranked = entries.map((entry) => ({ entry, title: entry.title, match: scoreMatch(candidate, entry.requirements, weights) })).sort(compareMatches);
         const skillbridge = ranked.slice(0, LIST_SIZE).map(({ entry }) => entry.id);
         const baseline = rankByBaseline(candidate, entries).slice(0, LIST_SIZE).map((entry) => entry.id);
@@ -256,13 +258,16 @@ export const reviewerProgress = async () => {
 }
 
 export const catalogueFigures = async () => {
-    const [skills, jobProfiles, employers, open] = await Promise.all([
+    const [skills, jobProfiles, employers, openJobs] = await Promise.all([
         scalar<number>("SELECT COUNT(*) FROM skills WHERE active = 1"),
         scalar<number>("SELECT COUNT(*) FROM jobs j JOIN users u ON u.id = j.poster_id WHERE u.role = 'employer' AND u.status = 'active' AND j.hidden_at IS NULL"),
         scalar<number>("SELECT COUNT(*) FROM users WHERE role = 'employer' AND status = 'active'"),
-        listOpenJobs({}, 1000),
+        scalar<number>(`
+            SELECT COUNT(*) FROM jobs j JOIN users u ON u.id = j.poster_id
+            WHERE j.status = 'open' AND j.hidden_at IS NULL AND u.status = 'active' AND (j.closes_on IS NULL OR j.closes_on >= $1)
+        `, [manilaToday()]),
     ]);
-    return { skills: skills ?? 0, jobProfiles: jobProfiles ?? 0, employers: employers ?? 0, openJobs: open.length };
+    return { skills: skills ?? 0, jobProfiles: jobProfiles ?? 0, employers: employers ?? 0, openJobs: openJobs ?? 0 };
 }
 
 export const ratingRows = async () => {

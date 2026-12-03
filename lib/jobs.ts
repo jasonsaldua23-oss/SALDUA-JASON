@@ -6,7 +6,7 @@ import { evidenceByCertification } from "@/models/evidence.model";
 import { listExperience } from "@/models/experience.model";
 import { listActiveApplicantIds, listOpenToWorkAlumni } from "@/models/hiring.model";
 import {
-    getJob, listActiveAlumniIds, listOpenJobs, loadCandidate, loadMatchWeights, requirementsOf, type ApplicationSnapshot, type IJob, type JobFilters,
+    getJob, listActiveAlumniIds, listOpenJobs, loadCandidate, loadCandidates, loadMatchWeights, requirementsOf, type ApplicationSnapshot, type IJob, type JobFilters,
 } from "@/models/job.model";
 import { getAlumniDetails, getProfileBasics } from "@/models/profile.model";
 import { listUserSkills } from "@/models/skill.model";
@@ -52,10 +52,14 @@ export const notifyStrongMatches = async (jobId: number) => {
     const job = await getJob(jobId);
     if (!job) return 0;
     const [weights, alumniIds] = await Promise.all([loadMatchWeights(), listActiveAlumniIds()]);
+    const targets = alumniIds.filter((alumniId) => alumniId !== job.posterId);
+    const candidates = await loadCandidates(targets);
+    const requirements = requirementsOf(job);
     let notified = 0;
-    for (const alumniId of alumniIds) {
-        if (alumniId === job.posterId) continue;
-        const match = scoreMatch(await loadCandidate(alumniId), requirementsOf(job), weights);
+    for (const alumniId of targets) {
+        const candidate = candidates.get(alumniId);
+        if (!candidate) continue;
+        const match = scoreMatch(candidate, requirements, weights);
         if (match.score >= STRONG_MATCH && match.missingRequired.length === 0) {
             await notifyUser(alumniId, { type: "job_match", entityType: "job", entityId: job.id, data: { title: job.title, score: match.score } });
             notified++;
@@ -68,10 +72,11 @@ export const rankCandidatesFor = async (job: IJob, limit = 30) => {
     const [weights, applied, openAlumni] = await Promise.all([loadMatchWeights(), listActiveApplicantIds(job.id), listOpenToWorkAlumni()]);
     const requirements = requirementsOf(job);
     const eligible = openAlumni.filter((person) => person.id !== job.posterId && !applied.has(person.id));
-    const scored = await Promise.all(eligible.map(async (person) => ({
+    const candidates = await loadCandidates(eligible.map((person) => person.id));
+    const scored = eligible.map((person) => ({
         person,
         title: `${person.lastName} ${person.firstName}`,
-        match: scoreMatch(await loadCandidate(person.id), requirements, weights),
-    })));
+        match: scoreMatch(candidates.get(person.id)!, requirements, weights),
+    }));
     return scored.sort(compareMatches).slice(0, limit);
 }

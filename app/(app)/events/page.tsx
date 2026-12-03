@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { CalendarDays, ExternalLink, Megaphone } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/layout/PageHeader";
@@ -11,8 +12,9 @@ import { listCurrentAnnouncements, listPastEvents, listUpcomingEvents, myRsvps, 
 export const metadata: Metadata = { title: "Events and announcements" };
 
 export default async function EventsPage() {
-    // guests see what career services posted for everyone
+    // guests see what career services posted for everyone; research reviewers see only their evaluation cases and settings
     const viewer = await getViewerOrGuest();
+    if (viewer?.role === "reviewer") notFound();
     const reader = viewer?.role ?? "guest";
     const [upcoming, past, announcements] = await Promise.all([
         listUpcomingEvents(reader),

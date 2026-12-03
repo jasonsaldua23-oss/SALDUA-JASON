@@ -9,6 +9,8 @@ const email = z.string().trim().toLowerCase().max(254, "Use a shorter email addr
 export const passwordSchema = z.string()
     .min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters.`)
     .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`)
+    // Fix: bcrypt truncates after 72 UTF-8 bytes, including multibyte characters.
+    .refine((value) => new TextEncoder().encode(value).length <= PASSWORD_MAX_LENGTH, "Use at most 72 UTF-8 bytes for your password.")
     .regex(/[A-Za-z]/, "Include at least one letter.")
     .regex(/\d/, "Include at least one number.");
 
@@ -116,8 +118,11 @@ const dropJobUnlessWorking = <T extends Employment>(data: T): T => hasJob(data.e
 export const workDetailsSchema = z.object({
     ...employmentFields,
     careerAreas: z.array(z.enum(CAREER_AREAS), { error: "Choose at least one career area." })
-        .min(1, "Choose at least one career area.").max(MAX_CAREER_AREAS, `Choose up to ${MAX_CAREER_AREAS} career areas.`),
-    regions: z.array(z.enum(REGIONS), { error: "Choose at least one place." }).min(1, "Choose at least one place you want to work."),
+        .transform((a) => Array.from(new Set(a)))
+        .pipe(z.array(z.enum(CAREER_AREAS)).min(1, "Choose at least one career area.").max(MAX_CAREER_AREAS, `Choose up to ${MAX_CAREER_AREAS} career areas.`)),
+    regions: z.array(z.enum(REGIONS), { error: "Choose at least one place." })
+        .transform((a) => Array.from(new Set(a)))
+        .pipe(z.array(z.enum(REGIONS)).min(1, "Choose at least one place you want to work.")),
 }).superRefine(requireJobWhenWorking).transform(dropJobUnlessWorking);
 
 // the same details, kept up to date later in Settings (names, school and career preferences are edited elsewhere)

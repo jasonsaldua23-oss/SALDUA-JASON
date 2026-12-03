@@ -8,7 +8,7 @@ import { homePathFor } from "@/lib/auth/home";
 import { getCurrentUser, requestMeta } from "@/lib/auth/session";
 import { isCommunityRole } from "@/lib/constants";
 import { removeEvidence, saveEvidenceUpload } from "@/lib/evidence";
-import type { FormState } from "@/lib/forms";
+import { formValues, type FormState } from "@/lib/forms";
 import { appUrl, sendMail } from "@/lib/mail";
 import { notifyUser } from "@/lib/notify";
 import { scalar } from "@/lib/db";
@@ -51,9 +51,10 @@ const noteSchema = z.string().trim().max(300, "Use at most 300 characters.");
 
 export const reviewEvidenceAction = async (certificationId: number, decision: "approved" | "returned", _state: FormState, formData: FormData): Promise<FormState> => {
     const admin = await careerServices();
+    const values = formValues(formData);
     const note = noteSchema.safeParse(formData.get("note") ?? "");
-    if (!note.success) return { errors: { note: [note.error.issues[0].message] } };
-    if (decision === "returned" && !note.data) return { errors: { note: ["Say what is wrong, so the graduate can fix it."] } };
+    if (!note.success) return { errors: { note: [note.error.issues[0].message] }, values };
+    if (decision === "returned" && !note.data) return { errors: { note: ["Say what is wrong, so the graduate can fix it."] }, values };
     const evidence = await getEvidence(certificationId);
     if (!evidence || !(await reviewEvidence(certificationId, admin.id, decision === "approved" ? "approved" : "returned", note.data))) {
         return { message: "This proof was already decided, or it was replaced." };

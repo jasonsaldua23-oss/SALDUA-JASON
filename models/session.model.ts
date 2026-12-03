@@ -29,3 +29,33 @@ export const deleteUserSessions = async (userId: number, exceptTokenHash?: strin
 export const deleteExpiredSessions = async () => {
     await run("DELETE FROM sessions WHERE expires_at <= $1", [nowIso()]);
 }
+
+const PRUNE_INTERVAL_MS = 60 * 60_000;
+const LOGIN_ATTEMPT_RETENTION_MS = 24 * 60 * 60_000;
+let lastPrunedAt = 0;
+
+export const pruneExpiredAuthRecords = async () => {
+    const now = nowIso();
+    const attemptCutoff = new Date(Date.now() - LOGIN_ATTEMPT_RETENTION_MS).toISOString();
+    const [sessions, challenges, devices, tokens, attempts] = await Promise.all([
+        run("DELETE FROM sessions WHERE expires_at <= $1", [now]),
+        run("DELETE FROM sign_in_challenges WHERE expires_at <= $1", [now]),
+        run("DELETE FROM trusted_devices WHERE expires_at <= $1", [now]),
+        run("DELETE FROM email_tokens WHERE expires_at <= $1", [now]),
+        run("DELETE FROM login_attempts WHERE created_at < $1", [attemptCutoff]),
+    ]);
+    return {
+        sessions: sessions.changes,
+        challenges: challenges.changes,
+        devices: devices.changes,
+        tokens: tokens.changes,
+        attempts: attempts.changes,
+    };
+}
+
+export const maybePruneExpiredAuthRecords = () => {
+    const now = Date.now();
+    if (now - lastPrunedAt < PRUNE_INTERVAL_MS) return;
+    lastPrunedAt = now;
+    void pruneExpiredAuthRecords().catch(() => {});
+}

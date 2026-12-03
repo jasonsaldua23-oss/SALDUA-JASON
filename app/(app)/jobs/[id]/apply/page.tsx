@@ -7,6 +7,8 @@ import ApplicationPreview from "@/components/jobs/ApplicationPreview";
 import ApplyForm from "@/components/jobs/ApplyForm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { isCommunityRole } from "@/lib/constants";
+import { parsePositiveInt } from "@/lib/forms";
 import { buildSnapshot, matchFor } from "@/lib/jobs";
 import { getViewer } from "@/lib/viewer";
 import { findApplication, getJob, isJobOpen } from "@/models/job.model";
@@ -14,7 +16,10 @@ import { findApplication, getJob, isJobOpen } from "@/models/job.model";
 export const metadata: Metadata = { title: "Apply" };
 
 export default async function ApplyPage({ params }: { params: { id: string } }) {
-    const [viewer, job] = await Promise.all([getViewer(), getJob(Number(params.id) || 0)]);
+    const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) return <NotFoundCard />;
+    const id = parsePositiveInt(params.id);
+    const job = id ? await getJob(id) : undefined;
     if (!job || job.hiddenAt) return <NotFoundCard />;
 
     const back = <Link href={`/jobs/${job.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-2 hover:underline"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{job.title}</Link>;

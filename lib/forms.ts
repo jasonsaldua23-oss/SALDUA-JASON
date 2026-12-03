@@ -22,3 +22,18 @@ export const formValues = (formData: FormData, omit: string[] = []) => {
 // only same-site paths are allowed after sign-in, so a crafted link cannot send people to another website
 export const safeNextPath = (next: unknown, fallback = "/feed") =>
     typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : fallback;
+
+const MAX_PG_INT = 2_147_483_647;
+
+// strict 32-bit positive integer for PostgreSQL INTEGER route/query IDs (rejects floats, NaN, and int4 overflow)
+export const parsePositiveInt = (raw?: string | null): number | null => {
+    if (!raw || !/^\d+$/.test(raw)) return null;
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 1 && n <= MAX_PG_INT ? n : null;
+}
+
+// safe pagination page number (always a finite integer in 1..100000)
+export const parsePage = (raw?: string | null, max = 100_000): number => {
+    const n = parsePositiveInt(raw);
+    return n ? Math.min(max, n) : 1;
+}

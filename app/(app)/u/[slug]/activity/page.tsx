@@ -14,8 +14,11 @@ export const metadata: Metadata = { title: "Activity" };
 
 // everything a member has posted, newest first
 export default async function ActivityPage({ params }: { params: { slug: string } }) {
-    const [viewer, user] = await Promise.all([getViewer(), findUserBySlug(params.slug)]);
-    if (!user || !isCommunityRole(user.role) || (user.status !== "active" && user.id !== viewer.id && viewer.role !== "admin")) return <NotFoundCard />;
+    const viewer = await getViewer();
+    if (!isCommunityRole(viewer.role)) return <NotFoundCard />;
+    const user = await findUserBySlug(params.slug);
+    const isActiveAdmin = viewer.role === "admin" && viewer.status === "active";
+    if (!user || !isCommunityRole(user.role) || (user.status !== "active" && user.id !== viewer.id && !isActiveAdmin)) return <NotFoundCard />;
     const posts = await getPosts(await listPostIdsByAuthor(user.id, 50), viewer.id);
 
     return (
